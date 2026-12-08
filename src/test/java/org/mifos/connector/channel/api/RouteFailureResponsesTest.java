@@ -1,6 +1,7 @@
 package org.mifos.connector.channel.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -124,6 +125,34 @@ class RouteFailureResponsesTest {
             assertThat(response.getStatus()).as(endpoint[0]).isEqualTo(400);
             assertThat(response.getContentAsString()).as(endpoint[0]).contains("Missing or unknown Platform-TenantId");
         }
+    }
+
+    /** Requests Spring refuses before any handler runs keep their own status; nothing was started (PHEE-449). */
+    @Test
+    void aWrongMethodIs405NotOutcomeUnknown() throws Exception {
+        MockHttpServletResponse response = mvc.perform(get("/channel/transfer")).andReturn().getResponse();
+
+        assertThat(response.getStatus()).isEqualTo(405);
+        assertThat(response.getContentAsString()).contains("doesn't take that method").doesNotContain("outcome is unknown");
+    }
+
+    @Test
+    void aBodyItCantTakeIsAClientErrorNotOutcomeUnknown() throws Exception {
+        MockHttpServletResponse response = mvc.perform(post("/channel/transfer").contentType(MediaType.TEXT_PLAIN).content("x")).andReturn()
+                .getResponse();
+
+        assertThat(response.getStatus()).isBetween(400, 499);
+        assertThat(response.getContentAsString()).doesNotContain("outcome is unknown");
+    }
+
+    @Test
+    void anUnknownPathIs404() throws Exception {
+        var response = new GlobalExceptionMapper().handleRefusedRequest(
+                new org.springframework.web.servlet.resource.NoResourceFoundException(org.springframework.http.HttpMethod.GET,
+                        "channel/nothing-here"));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(404);
+        assertThat(response.getBody().getResponseDescription()).isEqualTo("No such endpoint");
     }
 
     @Test
