@@ -133,6 +133,7 @@ class RouteFailureResponsesTest {
         MockHttpServletResponse response = mvc.perform(get("/channel/transfer")).andReturn().getResponse();
 
         assertThat(response.getStatus()).isEqualTo(405);
+        assertThat(response.getHeader("Allow")).contains("POST");
         assertThat(response.getContentAsString()).contains("doesn't take that method").doesNotContain("outcome is unknown");
     }
 

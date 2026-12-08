@@ -69,14 +69,17 @@ public class GlobalExceptionMapper {
     @ExceptionHandler({ NoResourceFoundException.class, NoHandlerFoundException.class, HttpRequestMethodNotSupportedException.class,
             HttpMediaTypeNotSupportedException.class, HttpMediaTypeNotAcceptableException.class, ServletRequestBindingException.class })
     public ResponseEntity<GlobalExceptionMapperDTO> handleRefusedRequest(Exception ex) {
-        HttpStatusCode status = ((ErrorResponse) ex).getStatusCode();
+        ErrorResponse refused = (ErrorResponse) ex;
+        HttpStatusCode status = refused.getStatusCode();
         LOGGER.info("Request refused with {}: {}", status.value(), ex.getMessage());
         String description = switch (status.value()) {
             case 404 -> "No such endpoint";
             case 405 -> "This endpoint doesn't take that method";
             default -> "The request isn't valid for this API";
         };
-        return ResponseEntity.status(status).body(new GlobalExceptionMapperDTO(INTERNAL_SERVER_OCCURRED.getValue(), description));
+        // its headers too: a 405 must say which methods the path takes (Allow)
+        return ResponseEntity.status(status).headers(refused.getHeaders())
+                .body(new GlobalExceptionMapperDTO(INTERNAL_SERVER_OCCURRED.getValue(), description));
     }
 
     @ExceptionHandler(Exception.class)
