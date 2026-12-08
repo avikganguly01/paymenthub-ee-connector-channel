@@ -2,6 +2,7 @@ package org.mifos.connector.channel.interceptor;
 
 import static org.mifos.connector.channel.camel.config.CamelProperties.BATCH_ID_HEADER;
 import static org.mifos.connector.channel.camel.config.CamelProperties.CLIENTCORRELATIONID;
+import static org.mifos.connector.channel.camel.config.CamelProperties.PROGRAM_BATCH_ID_HEADER;
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -143,8 +144,8 @@ public class IdInterceptor implements HandlerInterceptor {
             createError(response, errorDTO);
             return false;
         }
-        String key = createRedisKey(request.getHeader("Platform-TenantId"), correlationId, request.getHeader(BATCH_ID_HEADER),
-                request.getRequestURI(), keyFormat);
+        String key = createRedisKey(request.getHeader("Platform-TenantId"), correlationId, batchOf(request), request.getRequestURI(),
+                keyFormat);
         logger.debug("X-CorrelationID value is {}", correlationId);
         String token = PENDING + UUID.randomUUID();
         String existing = null;
@@ -264,6 +265,16 @@ public class IdInterceptor implements HandlerInterceptor {
                 return null;
             }
         }
+    }
+
+    /**
+     * The key's {@code batch} part: the programme batch for a row of a handed-off crediting batch, else
+     * {@code X-BatchID}. A hand-off that was started twice pays the same rows in two crediting batches, each with its
+     * own sub-batch IDs; keyed by those, every row was paid twice (PHEE-486).
+     */
+    static String batchOf(HttpServletRequest request) {
+        String programBatchId = request.getHeader(PROGRAM_BATCH_ID_HEADER);
+        return StringUtils.isNotBlank(programBatchId) ? programBatchId : request.getHeader(BATCH_ID_HEADER);
     }
 
     private String createRedisKey(String tenant, String correlationId, String batchId, String requestURI, String keyFormat) {
