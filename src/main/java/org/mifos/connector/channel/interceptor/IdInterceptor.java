@@ -268,9 +268,10 @@ public class IdInterceptor implements HandlerInterceptor {
     }
 
     /**
-     * The key's {@code batch} part: the programme batch for a row of a handed-off crediting batch, else
-     * {@code X-BatchID}. A hand-off that was started twice pays the same rows in two crediting batches, each with its
-     * own sub-batch IDs; keyed by those, every row was paid twice (PHEE-486).
+     * The key's {@code batch} part, used only when {@code redis.idempotency.keyFormat} includes {@code batch} (the
+     * shipped key is per tenant, which already stops a repeat in any batch: #156). Then it is the programme batch for a
+     * row of a handed-off crediting batch, else {@code X-BatchID}: a hand-off started twice pays the same rows in two
+     * crediting batches, each with its own sub-batch IDs, and keyed by those every row was paid twice (PHEE-486).
      */
     static String batchOf(HttpServletRequest request) {
         String programBatchId = request.getHeader(PROGRAM_BATCH_ID_HEADER);

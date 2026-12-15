@@ -105,6 +105,27 @@ class IdInterceptorIdempotencyTest {
     }
 
     @Test
+    void withTheShippedTenantWideKeyARequestIdReusedInAnotherBatchIsAnsweredFromTheFirstPayment() throws Exception {
+        // #156: the shipped key is per tenant, so the same CSV uploaded twice (two batches) pays once
+        IdInterceptor tenantWide = new IdInterceptor(new ChannelRedisProperties("localhost", 6379, "", 0, 30L,
+                new ChannelRedisProperties.Idempotency(true, "clientCorrelationId_tenant_api", Duration.ofHours(24))));
+        tenantWide.redisTemplate = redisStandIn.template;
+        ReflectionTestUtils.setField(tenantWide, "apiList", Set.of("/channel/transfer"));
+        MockHttpServletRequest first = request();
+        first.addHeader("X-BatchID", "batch-1");
+        tenantWide.preHandle(first, new MockHttpServletResponse(), null);
+        first.setAttribute(IdInterceptor.RESPONSE_BODY, "{\"transactionId\":\"tx-1\"}");
+        tenantWide.afterCompletion(first, new MockHttpServletResponse(), null, null);
+
+        MockHttpServletRequest otherBatch = request();
+        otherBatch.addHeader("X-BatchID", "batch-2");
+        MockHttpServletResponse repeat = new MockHttpServletResponse();
+        assertThat(tenantWide.preHandle(otherBatch, repeat, null)).isFalse();
+        assertThat(repeat.getContentAsString()).isEqualTo("{\"transactionId\":\"tx-1\"}");
+        assertThat(redis).containsKey(KEY);
+    }
+
+    @Test
     void theBatchIdIsPartOfTheKeySoARequestIdReusedInAnotherBatchIsNotARepeat() throws Exception {
         MockHttpServletRequest first = request();
         first.addHeader("X-BatchID", "batch-1");
