@@ -119,6 +119,25 @@ class IdInterceptorIdempotencyTest {
     }
 
     @Test
+    void aHandedOffRowPaidAgainInASecondCreditingBatchIsARepeat() throws Exception {
+        // PHEE-486: the two crediting batches have their own sub-batch IDs, but the same programme batch
+        MockHttpServletRequest first = request();
+        first.addHeader("X-BatchID", "crediting-sub-1");
+        first.addHeader("X-Program-Batch-ID", "programme-1");
+        interceptor.preHandle(first, new MockHttpServletResponse(), null);
+        first.setAttribute(IdInterceptor.RESPONSE_BODY, "{\"transactionId\":\"tx-1\"}");
+        interceptor.afterCompletion(first, new MockHttpServletResponse(), null, null);
+        assertThat(redis).containsKey("c1_programme-1_greenbank_/channel/transfer");
+
+        MockHttpServletRequest again = request();
+        again.addHeader("X-BatchID", "crediting-sub-2");
+        again.addHeader("X-Program-Batch-ID", "programme-1");
+        MockHttpServletResponse repeat = new MockHttpServletResponse();
+        assertThat(interceptor.preHandle(again, repeat, null)).isFalse();
+        assertThat(repeat.getContentAsString()).isEqualTo("{\"transactionId\":\"tx-1\"}");
+    }
+
+    @Test
     void a200WithoutATransactionIdIsNotKept() throws Exception {
         // the controllers answer 200 {"transactionId":null} when their route failed (PHEE-509)
         MockHttpServletRequest first = request();
