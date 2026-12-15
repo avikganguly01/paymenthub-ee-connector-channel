@@ -1,15 +1,18 @@
 package org.mifos.connector.channel.interceptor.config;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurationSupport;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
+/**
+ * Registers the idempotency interceptor. A {@link WebMvcConfigurer}, not a {@code WebMvcConfigurationSupport} subclass:
+ * extending that switches off Spring Boot's MVC auto-configuration, so the application's ObjectMapper, its other
+ * WebMvcConfigurers and the spring.mvc.* settings were all ignored.
+ */
 @Component
-@Primary
-public class WebMvcConfig extends WebMvcConfigurationSupport implements WebMvc {
+public class WebMvcConfig implements WebMvcConfigurer, WebMvc {
 
     @Autowired
     HandlerInterceptor idInterceptor;
@@ -17,6 +20,5 @@ public class WebMvcConfig extends WebMvcConfigurationSupport implements WebMvc {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(idInterceptor);
-        super.addInterceptors(registry);
     }
 }

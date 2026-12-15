@@ -10,11 +10,19 @@ import org.mifos.connector.channel.model.GlobalExceptionMapperDTO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
 public class GlobalExceptionMapper {
@@ -51,6 +59,27 @@ public class GlobalExceptionMapper {
     public ResponseEntity<GlobalExceptionMapperDTO> handleUnreadableBody(HttpMessageNotReadableException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(new GlobalExceptionMapperDTO(INTERNAL_SERVER_OCCURRED.getValue(), "The request body isn't valid JSON for this API"));
+    }
+
+    /**
+     * A request Spring refused before any handler ran: an unknown path (404), a method the path doesn't take (405), an
+     * unsupported content type, a missing header or parameter (400). Nothing was started, so its own status, not 500
+     * "outcome unknown", which told a client with a typo to hold or retry a payment; and no stack trace in the log.
+     */
+    @ExceptionHandler({ NoResourceFoundException.class, NoHandlerFoundException.class, HttpRequestMethodNotSupportedException.class,
+            HttpMediaTypeNotSupportedException.class, HttpMediaTypeNotAcceptableException.class, ServletRequestBindingException.class })
+    public ResponseEntity<GlobalExceptionMapperDTO> handleRefusedRequest(Exception ex) {
+        ErrorResponse refused = (ErrorResponse) ex;
+        HttpStatusCode status = refused.getStatusCode();
+        LOGGER.info("Request refused with {}: {}", status.value(), ex.getMessage());
+        String description = switch (status.value()) {
+            case 404 -> "No such endpoint";
+            case 405 -> "This endpoint doesn't take that method";
+            default -> "The request isn't valid for this API";
+        };
+        // its headers too: a 405 must say which methods the path takes (Allow)
+        return ResponseEntity.status(status).headers(refused.getHeaders())
+                .body(new GlobalExceptionMapperDTO(INTERNAL_SERVER_OCCURRED.getValue(), description));
     }
 
     @ExceptionHandler(Exception.class)
