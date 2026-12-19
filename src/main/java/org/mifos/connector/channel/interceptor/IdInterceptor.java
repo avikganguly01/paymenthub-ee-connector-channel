@@ -93,7 +93,7 @@ public class IdInterceptor implements HandlerInterceptor {
     /** Request attribute: the response body, as JSON, set by {@link IdempotentResponseCapture}. */
     public static final String RESPONSE_BODY = IdInterceptor.class.getName() + ".responseBody";
 
-    IdInterceptor(ChannelRedisProperties redisProperties) {
+    public IdInterceptor(ChannelRedisProperties redisProperties) {
         this.redisIdempotencyEnabled = redisProperties.idempotency().enabled();
         this.keyFormat = redisProperties.idempotency().keyFormat();
         this.cacheRetencyDuration = redisProperties.cacheRetencyDuration();
@@ -144,47 +144,74 @@ public class IdInterceptor implements HandlerInterceptor {
             createError(response, errorDTO);
             return false;
         }
-        String key = createRedisKey(request.getHeader("Platform-TenantId"), correlationId, batchOf(request), request.getRequestURI(),
-                keyFormat);
         logger.debug("X-CorrelationID value is {}", correlationId);
+        switch (claim(request.getHeader("Platform-TenantId"), correlationId, batchOf(request), request.getRequestURI())) {
+            case Claim.Claimed claimed -> {
+                request.setAttribute(CLAIMED_KEY, claimed.key());
+                request.setAttribute(CLAIM_TOKEN, claimed.token());
+                return true;
+            }
+            case Claim.Released released -> {
+                writeConflict(response, correlationId, "A request with this " + CLIENTCORRELATIONID + " has just finished; retry it");
+                return false;
+            }
+            case Claim.Pending pending -> {
+                logger.info("Request with {} {} is still being processed; answering 409", CLIENTCORRELATIONID, correlationId);
+                writeConflict(response, correlationId, "A request with this " + CLIENTCORRELATIONID + " is still being processed");
+                return false;
+            }
+            case Claim.Answered answered -> {
+                logger.info("Repeated request with {} {}; replaying its response", CLIENTCORRELATIONID, correlationId);
+                response.setStatus(answered.status());
+                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                response.setHeader(CLIENTCORRELATIONID, correlationId);
+                response.setHeader(REPLAY_HEADER, "true");
+                response.getWriter().write(answered.body());
+                return false;
+            }
+            case Claim.Used used -> {
+                logger.debug("X-CorrelationID exists already in redis,attaching error dto to response");
+                PhErrorDTO errorDTO = new PhErrorDTO.PhErrorDTOBuilder(PaymentHubError.TransactionExistsError)
+                        .addErrorParameter(CLIENTCORRELATIONID, correlationId)
+                        .developerMessage("Pass the valid header value for " + CLIENTCORRELATIONID).build();
+                createError(response, errorDTO);
+                response.setHeader(CLIENTCORRELATIONID, correlationId);
+                return false;
+            }
+        }
+    }
+
+    /** Whether repeated requests are checked at all ({@code redis.idempotency.enabled}). */
+    public boolean enabled() {
+        return redisIdempotencyEnabled;
+    }
+
+    /**
+     * What a request with this key found: claimed for this caller, or what an earlier request with the same key left.
+     * The HTTP API claims through {@link #preHandle}; a Zeebe worker that starts a transfer without an HTTP request
+     * (vouchers' call-transfer-API, PHEE-578) claims here, so that a repeat of its job starts nothing. A
+     * {@link Claim.Claimed} claim must be settled with {@link #settle}.
+     */
+    public Claim claim(String tenant, String correlationId, String batchId, String api) {
+        String key = createRedisKey(tenant, correlationId, batchId, api, keyFormat);
         String token = PENDING + UUID.randomUUID();
         String existing = null;
         // twice: if the key disappears between SET NX and GET (released, or expired), the second SET NX can claim it
         for (int attempt = 0; attempt < 2 && existing == null; attempt++) {
             if (Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(key, token, pendingTimeout))) {
-                request.setAttribute(CLAIMED_KEY, key);
-                request.setAttribute(CLAIM_TOKEN, token);
-                return true;
+                return new Claim.Claimed(key, token);
             }
             existing = redisTemplate.opsForValue().get(key);
         }
         if (existing == null) {
-            writeConflict(response, correlationId, "A request with this " + CLIENTCORRELATIONID + " has just finished; retry it");
-            return false;
+            return new Claim.Released();
         }
         if (existing.startsWith(PENDING)) {
-            logger.info("Request with {} {} is still being processed; answering 409", CLIENTCORRELATIONID, correlationId);
-            writeConflict(response, correlationId, "A request with this " + CLIENTCORRELATIONID + " is still being processed");
-            return false;
+            return new Claim.Pending();
         }
         StoredResponse stored = StoredResponse.parse(existing);
-        if (stored != null) {
-            logger.info("Repeated request with {} {}; replaying its response", CLIENTCORRELATIONID, correlationId);
-            response.setStatus(stored.status());
-            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            response.setHeader(CLIENTCORRELATIONID, correlationId);
-            response.setHeader(REPLAY_HEADER, "true");
-            response.getWriter().write(stored.body());
-            return false;
-        }
-        // a key written before PHEE-518, holding only the correlation id: no response to replay
-        logger.debug("X-CorrelationID exists already in redis,attaching error dto to response");
-        PhErrorDTO errorDTO = new PhErrorDTO.PhErrorDTOBuilder(PaymentHubError.TransactionExistsError)
-                .addErrorParameter(CLIENTCORRELATIONID, correlationId)
-                .developerMessage("Pass the valid header value for " + CLIENTCORRELATIONID).build();
-        createError(response, errorDTO);
-        response.setHeader(CLIENTCORRELATIONID, correlationId);
-        return false;
+        // a key written before PHEE-518 holds only the correlation id: no response to replay
+        return stored == null ? new Claim.Used() : new Claim.Answered(stored.status(), stored.body());
     }
 
     /**
@@ -195,13 +222,22 @@ public class IdInterceptor implements HandlerInterceptor {
         if (!(request.getAttribute(CLAIMED_KEY) instanceof String key) || !(request.getAttribute(CLAIM_TOKEN) instanceof String token)) {
             return;
         }
-        int status = response.getStatus();
         String body = request.getAttribute(RESPONSE_BODY) instanceof String s ? s : "";
+        settle(new Claim.Claimed(key, token), response.getStatus(), body, ex);
+    }
+
+    /**
+     * Settles a claim by the answer its request got: a 2xx with a {@code transactionId} keeps the response for
+     * {@code redis.cacheRetencyDuration} days, for a repeat to be given; a 4xx (nothing was started) deletes the claim,
+     * so that the caller can retry; a 5xx or an exception (the outcome is unknown) leaves it pending.
+     */
+    public void settle(Claim.Claimed claim, int status, String body, Exception ex) {
+        String key = claim.key();
         try {
             if (ex == null && status >= 200 && status < 300 && hasTransactionId(body)) {
                 String stored = new StoredResponse(status, body).toJson();
                 long seconds = Duration.ofDays(cacheRetencyDuration).toSeconds();
-                if (!Long.valueOf(1).equals(redisTemplate.execute(SETTLE, List.of(key), token, stored, String.valueOf(seconds)))) {
+                if (!Long.valueOf(1).equals(redisTemplate.execute(SETTLE, List.of(key), claim.token(), stored, String.valueOf(seconds)))) {
                     logger.error("Idempotency key {} no longer held this request's claim; its response was not kept", key);
                 }
             } else if (ex != null || status >= 500) {
@@ -214,12 +250,36 @@ public class IdInterceptor implements HandlerInterceptor {
                 // a 4xx (nothing was started), or a 200 without a transactionId (before PHEE-509 the controllers
                 // answered 200 when their route failed before starting anything): the caller may retry
                 logger.info("Request with key {} answered {} without starting anything; releasing its idempotency claim", key, status);
-                redisTemplate.execute(RELEASE, List.of(key), token);
+                redisTemplate.execute(RELEASE, List.of(key), claim.token());
             }
         } catch (RuntimeException e) {
             // the response has been sent; the claim stays PENDING until redis.idempotency.pendingTimeout, so a repeat
             // gets 409
             logger.error("Could not settle idempotency key {} after a {} response; it stays pending", key, status, e);
+        }
+    }
+
+    /** What {@link #claim} found under a request's key. */
+    public sealed interface Claim {
+
+        /** The key is this caller's: it goes ahead, then calls {@link IdInterceptor#settle}. */
+        record Claimed(String key, String token) implements Claim {
+        }
+
+        /** A request with this key is still running, or ended with its outcome unknown. */
+        record Pending() implements Claim {
+        }
+
+        /** The key was released between the claim and the read; the caller may retry. */
+        record Released() implements Claim {
+        }
+
+        /** A request with this key completed with this response. */
+        record Answered(int status, String body) implements Claim {
+        }
+
+        /** A key written before PHEE-518, holding only the correlation id: used, with no response to replay. */
+        record Used() implements Claim {
         }
     }
 

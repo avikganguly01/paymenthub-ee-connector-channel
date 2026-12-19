@@ -2,8 +2,6 @@ package org.mifos.connector.channel.zeebe;
 
 import static java.util.Comparator.naturalOrder;
 import static org.mifos.connector.channel.camel.config.CamelProperties.BATCH_ID;
-import static org.mifos.connector.channel.camel.config.CamelProperties.CLIENTCORRELATIONID;
-import static org.mifos.connector.channel.camel.config.CamelProperties.PAYEE_DFSP_ID;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.CHANNEL_REQUEST;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.ERROR_DESCRIPTION;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.ERROR_INFORMATION;
@@ -16,12 +14,10 @@ import static org.mifos.connector.common.mojaloop.type.ErrorCode.fromCode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.gson.Gson;
 import io.camunda.zeebe.client.ZeebeClient;
-import io.camunda.zeebe.client.api.worker.JobClient;
 import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Map;
-import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
@@ -29,12 +25,9 @@ import org.apache.camel.ProducerTemplate;
 import org.apache.camel.support.DefaultExchange;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.mifos.connector.channel.api.implementation.RouteResults;
 import org.mifos.connector.channel.config.ZeebeProperties;
-import org.mifos.connector.channel.utils.Headers;
-import org.mifos.connector.channel.utils.SpringWrapperUtil;
+import org.mifos.connector.channel.interceptor.IdInterceptor;
 import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
-import org.mifos.connector.exceptionmapper.RouteFailedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -63,8 +56,11 @@ public class ZeebeWorkers {
 
     public static final String MESSAGE = "message";
 
-    public ZeebeWorkers(ZeebeProperties zeebeProperties) {
+    private final IdInterceptor idempotency;
+
+    public ZeebeWorkers(ZeebeProperties zeebeProperties, IdInterceptor idempotency) {
         this.workerMaxJobs = zeebeProperties.client().evenlyAllocatedMaxJobs();
+        this.idempotency = idempotency;
     }
 
     @PostConstruct
@@ -123,48 +119,9 @@ public class ZeebeWorkers {
     }
 
     private void callTransferRoute() {
-        zeebeClient.newWorker().jobType("call-transfer-API").handler((client, job) -> {
-            logger.info("Job '{}' started from process '{}' with key {}", job.getType(), job.getBpmnProcessId(), job.getKey());
-            Map<String, Object> variables = job.getVariablesAsMap();
-            String clientCorrelationId = UUID.randomUUID().toString();
-            variables.put("clientCorrelationId", clientCorrelationId);
-            // the payer's bank starts the transfer, to the payee's bank the lookup found (PHEE-578)
-            String payerTenant;
-            TransactionChannelRequestDTO channelRequestDTO;
-            try {
-                payerTenant = VoucherTransfer.payerTenant(variables);
-                channelRequestDTO = VoucherTransfer.request(variables);
-            } catch (IllegalStateException missing) {
-                failTransferJob(client, job.getKey(), missing.getMessage());
-                return;
-            }
-            Headers headers = new Headers.HeaderBuilder().addHeader("Platform-TenantId", payerTenant)
-                    .addHeader(PAYEE_DFSP_ID, VoucherTransfer.payeeBank(variables)).addHeader(CLIENTCORRELATIONID, clientCorrelationId)
-                    .build();
-
-            Exchange exchange = SpringWrapperUtil.getDefaultWrappedExchange(producerTemplate.getCamelContext(), headers,
-                    objectMapper.writeValueAsString(channelRequestDTO));
-            producerTemplate.send("direct:post-transfer", exchange);
-            // a refused transfer was completed as if it had started, and was seen only when check-transfer-status ran
-            // out of retries. Not retried: after a 5xx the transfer may have started, and a retry could pay twice.
-            try {
-                RouteResults.transactionStarted(exchange, objectMapper);
-            } catch (RouteFailedException refused) {
-                failTransferJob(client, job.getKey(), transferRefusal(refused));
-                return;
-            }
-            client.newCompleteCommand(job.getKey()).variables(variables).send();
-        }).name("call-transfer-API").maxJobsActive(workerMaxJobs).open();
-    }
-
-    private void failTransferJob(JobClient client, long jobKey, String reason) {
-        logger.error("call-transfer-API job {}: {}", jobKey, reason);
-        client.newFailCommand(jobKey).retries(0).errorMessage(reason).send().join();
-    }
-
-    /** The incident message for a transfer the payer's bank didn't start: the status and the route's answer. */
-    static String transferRefusal(RouteFailedException refused) {
-        return "The voucher transfer wasn't started (HTTP " + refused.status() + "): " + refused.body();
+        zeebeClient.newWorker().jobType(VoucherTransferJob.JOB_TYPE)
+                .handler(new VoucherTransferJob(producerTemplate, objectMapper, idempotency)).name(VoucherTransferJob.JOB_TYPE)
+                .maxJobsActive(workerMaxJobs).open();
     }
 
     private void workerSendSuccessToChannel() {

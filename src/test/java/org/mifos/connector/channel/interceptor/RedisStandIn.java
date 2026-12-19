@@ -11,14 +11,14 @@ import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.RedisScript;
 
 /** A Redis stand-in for the interceptor's calls: SET NX, GET, and its settle and release scripts, on a map. */
-final class RedisStandIn {
+public final class RedisStandIn {
 
-    final Map<String, String> data = new ConcurrentHashMap<>();
+    public final Map<String, String> data = new ConcurrentHashMap<>();
 
-    final RedisTemplate<String, String> template;
+    public final RedisTemplate<String, String> template;
 
     @SuppressWarnings("unchecked")
-    RedisStandIn() {
+    public RedisStandIn() {
         template = Mockito.mock(RedisTemplate.class);
         ValueOperations<String, String> values = Mockito.mock(ValueOperations.class);
         Mockito.when(template.opsForValue()).thenReturn(values);

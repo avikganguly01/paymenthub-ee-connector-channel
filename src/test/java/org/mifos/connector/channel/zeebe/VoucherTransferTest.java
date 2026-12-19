@@ -68,8 +68,8 @@ class VoucherTransferTest {
 
     @Test
     void aRefusedTransferSaysWhy() {
-        String reason = ZeebeWorkers.transferRefusal(new RouteFailedException(400, "{\"error\":\"Unknown tenant\"}"));
-        assertThat(reason).isEqualTo("The voucher transfer wasn't started (HTTP 400): {\"error\":\"Unknown tenant\"}");
+        String reason = VoucherTransferJob.transferRefusal(new RouteFailedException(400, "{\"error\":\"Unknown tenant\"}"));
+        assertThat(reason).isEqualTo("The payer's bank refused the voucher transfer (HTTP 400): {\"error\":\"Unknown tenant\"}");
     }
 
     /** The same account number is used at more than one bank: one at another bank isn't paid (PHEE-578). */
