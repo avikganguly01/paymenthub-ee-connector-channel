@@ -85,12 +85,13 @@ final class VoucherTransferJob implements JobHandler {
         try {
             payerTenant = VoucherTransfer.payerTenant(variables);
             requestBody = objectMapper.writeValueAsString(VoucherTransfer.request(variables));
-        } catch (IllegalStateException unusable) {
+        } catch (IllegalStateException | JsonProcessingException unusable) {
             notStarted(client, job, unusable.getMessage());
             return;
         }
 
-        Claim claim = idempotency.enabled() ? idempotency.claim(payerTenant, correlationId, null, TRANSFER_API) : null;
+        boolean guarded = idempotency.enabled();
+        Claim claim = guarded ? idempotency.claim(payerTenant, correlationId, null, TRANSFER_API) : null;
         switch (claim) {
             case null -> LOGGER.warn(
                     "call-transfer-API job {}: redis.idempotency is off, so a repeat of this job would start a second " + "transfer",
@@ -103,17 +104,17 @@ final class VoucherTransferJob implements JobHandler {
                 return;
             }
             case Claim.Pending pending -> {
-                outcomeUnknown(client, job, correlationId,
+                outcomeUnknown(client, job, correlationId, guarded,
                         "another run of this job is starting it, or an earlier run ended without an answer and its claim is kept "
                                 + "until redis.idempotency.pendingTimeout; if the transfer didn't start, delete its idempotency key, then retry");
                 return;
             }
             case Claim.Released released -> {
-                outcomeUnknown(client, job, correlationId, "another run of this job has just finished");
+                outcomeUnknown(client, job, correlationId, guarded, "another run of this job has just finished");
                 return;
             }
             case Claim.Used used -> {
-                outcomeUnknown(client, job, correlationId, "its correlation ID was used before, with no answer kept");
+                outcomeUnknown(client, job, correlationId, guarded, "its correlation ID was used before, with no answer kept");
                 return;
             }
         }
@@ -127,17 +128,21 @@ final class VoucherTransferJob implements JobHandler {
         try {
             response = RouteResults.transactionStarted(exchange, objectMapper);
         } catch (RouteFailedException failed) {
-            settle(claim, failed.status(), failed.body(), null);
             // RouteResults: a 4xx means nothing was started, a 5xx that the outcome is unknown
             if (failed.status() < 500) {
+                // the job completes first, then the claim is released: if the completion fails, the claim is kept, so
+                // a run of the job that is activated again can't start a transfer while this one reports none started
                 notStarted(client, job, transferRefusal(failed));
+                settle(claim, failed.status(), failed.body(), null);
             } else {
-                outcomeUnknown(client, job, correlationId, "the payer's bank answered HTTP " + failed.status() + ": " + failed.body());
+                settle(claim, failed.status(), failed.body(), null);
+                outcomeUnknown(client, job, correlationId, guarded,
+                        "the payer's bank answered HTTP " + failed.status() + ": " + failed.body());
             }
             return;
         } catch (JsonProcessingException | RuntimeException unreadable) {
             settle(claim, 500, "", unreadable);
-            outcomeUnknown(client, job, correlationId, "its answer couldn't be read: " + unreadable.getMessage());
+            outcomeUnknown(client, job, correlationId, guarded, "its answer couldn't be read: " + unreadable.getMessage());
             return;
         }
         settle(claim, 200, objectMapper.writeValueAsString(response), null);
@@ -165,10 +170,24 @@ final class VoucherTransferJob implements JobHandler {
         client.newCompleteCommand(job.getKey()).variables(Map.of(TRANSFER_STARTED, false, TRANSFER_FAILURE_REASON, reason)).send().join();
     }
 
-    private static void outcomeUnknown(JobClient client, ActivatedJob job, String correlationId, String why) {
-        String message = "The voucher transfer's outcome is unknown (" + why + "). It may have started: check the transfer with "
-                + CLIENTCORRELATIONID + " " + correlationId + " before paying the voucher another way. Retrying this incident is "
-                + "safe: every run uses the same " + CLIENTCORRELATIONID + ", so a transfer that started isn't started again.";
+    /**
+     * The incident's message. A retry is guarded only while the claim is kept in Redis
+     * ({@code redis.idempotency.pendingTimeout} after an unknown outcome), so the operator checks for the transfer
+     * first.
+     */
+    static String outcomeUnknownMessage(String correlationId, boolean guarded, String why) {
+        String check = "The voucher transfer's outcome is unknown (" + why + "). It may have started: before retrying, look up the "
+                + "transfer with " + CLIENTCORRELATIONID + " " + correlationId + " in operations. ";
+        if (!guarded) {
+            return check + "redis.idempotency is off, so a retry starts a new transfer: retry only if no transfer exists.";
+        }
+        return check + "A retry uses the same " + CLIENTCORRELATIONID + " and starts nothing while the claim on it is kept "
+                + "(redis.idempotency.pendingTimeout after the failure); once it has expired, a retry starts a new transfer, so "
+                + "retry only if no transfer exists.";
+    }
+
+    private static void outcomeUnknown(JobClient client, ActivatedJob job, String correlationId, boolean guarded, String why) {
+        String message = outcomeUnknownMessage(correlationId, guarded, why);
         LOGGER.error("call-transfer-API job {}: {}", job.getKey(), message);
         client.newFailCommand(job.getKey()).retries(0).errorMessage(message).send().join();
     }

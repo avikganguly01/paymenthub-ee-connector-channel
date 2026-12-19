@@ -1,10 +1,12 @@
 package org.mifos.connector.channel.zeebe;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -22,6 +24,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
@@ -34,6 +37,9 @@ import org.mifos.connector.channel.config.ChannelRedisProperties;
 import org.mifos.connector.channel.interceptor.IdInterceptor;
 import org.mifos.connector.channel.interceptor.RedisStandIn;
 import org.mockito.ArgumentCaptor;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * PHEE-578: the call-transfer-API job, against a stub {@code direct:post-transfer} route that records the transfers it
@@ -132,7 +138,7 @@ class VoucherTransferJobTest {
         handler.handle(job.client, job.activated);
 
         assertThat(headersSeen).isEmpty();
-        assertThat(job.failedWith()).contains("outcome is unknown").contains("safe");
+        assertThat(job.failedWith()).contains("outcome is unknown").contains("look up the transfer").contains("pendingTimeout");
     }
 
     @Test
@@ -195,6 +201,82 @@ class VoucherTransferJobTest {
         verify(job.failRetries).retries(0);
         assertThat(job.failedWith()).contains("outcome is unknown");
         verify(job.client, never()).newCompleteCommand(anyLong());
+    }
+
+    @Test
+    void theJobsKeyIsTheKeyTheHttpTransferApiUses() throws Exception {
+        Job job = new Job();
+        handler.handle(job.client, job.activated);
+
+        // an HTTP POST /channel/transfer with the same correlation ID and tenant finds the voucher's transfer and is
+        // answered with it, not started again: the two are one transfer
+        ReflectionTestUtils.setField(idempotency, "apiList", Set.of(VoucherTransferJob.TRANSFER_API));
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/channel/transfer");
+        request.addHeader("X-CorrelationID", VoucherTransferJob.correlationId(PROCESS_INSTANCE));
+        request.addHeader("Platform-TenantId", "greenbank");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThat(idempotency.preHandle(request, response, null)).isFalse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getContentAsString()).contains("tx-1");
+    }
+
+    @Test
+    void aTransferStartedThroughTheHttpApiIsNotStartedAgain() throws Exception {
+        IdInterceptor.Claim claim = idempotency.claim("greenbank", VoucherTransferJob.correlationId(PROCESS_INSTANCE), null,
+                VoucherTransferJob.TRANSFER_API);
+        idempotency.settle((IdInterceptor.Claim.Claimed) claim, 200, "{\"transactionId\":\"tx-http\"}", null);
+
+        Job job = new Job();
+        handler.handle(job.client, job.activated);
+
+        assertThat(headersSeen).isEmpty();
+        assertThat(job.completedWith()).containsEntry("transferStarted", true);
+    }
+
+    @Test
+    void aCorrelationIdUsedBeforeWithNoAnswerKeptIsAnIncident() throws Exception {
+        // a key written before PHEE-518 holds only the correlation ID
+        idempotency.claim("greenbank", VoucherTransferJob.correlationId(PROCESS_INSTANCE), null, VoucherTransferJob.TRANSFER_API);
+        redis.data.replaceAll((key, value) -> VoucherTransferJob.correlationId(PROCESS_INSTANCE));
+
+        Job job = new Job();
+        handler.handle(job.client, job.activated);
+
+        assertThat(headersSeen).isEmpty();
+        assertThat(job.failedWith()).contains("used before");
+    }
+
+    @Test
+    void withIdempotencyOffTheTransferStartsAndTheIncidentTextSaysARetryIsNotGuarded() throws Exception {
+        IdInterceptor off = new IdInterceptor(new ChannelRedisProperties("localhost", 6379, "", 0, 30L,
+                new ChannelRedisProperties.Idempotency(false, "clientCorrelationId_tenant_api", Duration.ofHours(24))));
+        off.redisTemplate = redis.template;
+        VoucherTransferJob unguarded = new VoucherTransferJob(camel.createProducerTemplate(), new ObjectMapper(), off);
+
+        Job job = new Job();
+        unguarded.handle(job.client, job.activated);
+        assertThat(transfersStarted).hasValue(1);
+        assertThat(job.completedWith()).containsEntry("transferStarted", true);
+        assertThat(redis.data).isEmpty();
+
+        answerStatus = 504;
+        Job failed = new Job();
+        unguarded.handle(failed.client, failed.activated);
+        assertThat(failed.failedWith()).contains("redis.idempotency is off").contains("retry only if no transfer exists");
+    }
+
+    @Test
+    void aRefusalWhoseCompletionFailsKeepsTheClaim() throws Exception {
+        answerStatus = 400;
+        Job job = new Job();
+        ZeebeFuture<?> rejected = mock(ZeebeFuture.class);
+        when(rejected.join()).thenThrow(new IllegalStateException("job no longer activated"));
+        doReturn(rejected).when(job.complete).send();
+
+        assertThatThrownBy(() -> handler.handle(job.client, job.activated)).hasMessageContaining("no longer activated");
+        // released only after the job completed: a run activated again can't start a transfer meanwhile
+        assertThat(redis.data).hasSize(1);
     }
 
     /** A job with what vouchers' redeem workflow holds after the account lookup, and a JobClient that records. */
