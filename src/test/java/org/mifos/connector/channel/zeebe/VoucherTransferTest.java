@@ -71,4 +71,22 @@ class VoucherTransferTest {
         String reason = ZeebeWorkers.transferRefusal(new RouteFailedException(400, "{\"error\":\"Unknown tenant\"}"));
         assertThat(reason).isEqualTo("The voucher transfer wasn't started (HTTP 400): {\"error\":\"Unknown tenant\"}");
     }
+
+    /** The same account number is used at more than one bank: one at another bank isn't paid (PHEE-578). */
+    @Test
+    void anAccountNumberAtAnotherBankIsRefused() {
+        Map<String, Object> variables = afterLookup();
+        variables.put("payeePartyIdType", "ACCOUNT_ID");
+        variables.put("payeePartyId", "000000001");
+        assertThatThrownBy(() -> VoucherTransfer.request(variables)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("account number at bluebank");
+    }
+
+    @Test
+    void anAccountNumberAtThePayersBankIsSent() {
+        Map<String, Object> variables = afterLookup();
+        variables.put("payeePartyIdType", "ACCOUNT_ID");
+        variables.put("partyLookupFspId", "greenbank");
+        assertThat(VoucherTransfer.request(variables).getPayee().getPartyIdInfo().getPartyIdType()).isEqualTo(IdentifierType.ACCOUNT_ID);
+    }
 }

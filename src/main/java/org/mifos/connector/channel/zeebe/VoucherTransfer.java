@@ -38,6 +38,7 @@ final class VoucherTransfer {
     }
 
     static TransactionChannelRequestDTO request(Map<String, Object> variables) {
+        refuseUnroutable(variables);
         PartyIdInfo payer = new PartyIdInfo(identifierType(variables, "payerIdentifierType"), required(variables, "payerIdentifier"));
         PartyIdInfo payee = new PartyIdInfo(identifierType(variables, "payeePartyIdType"), required(variables, "payeePartyId"));
         Party payerParty = new Party();
@@ -53,6 +54,22 @@ final class VoucherTransfer {
         request.setPayee(payeeParty);
         request.setAmount(amount);
         return request;
+    }
+
+    /**
+     * An account number names an account only together with its bank, and the same number is used at more than one
+     * bank. Payment Hub can't send it to another bank yet: the payer flow tries it on-us at the payer's bank first,
+     * where the same number may be another customer's account, and the switch's party lookup doesn't name the payee's
+     * bank. So a payee at another bank, addressed by account number, is refused rather than paid to the wrong customer
+     * (PHEE-578).
+     */
+    static void refuseUnroutable(Map<String, Object> variables) {
+        String payeeBank = payeeBank(variables);
+        Object type = variables.get("payeePartyIdType");
+        if (payeeBank != null && "ACCOUNT_ID".equals(String.valueOf(type)) && !payeeBank.equals(variables.get(PAYER_TENANT))) {
+            throw new IllegalStateException("The payee is an account number at " + payeeBank + ", another bank than the payer's; "
+                    + "Payment Hub can't route an account number to another bank, so it isn't paid");
+        }
     }
 
     private static IdentifierType identifierType(Map<String, Object> variables, String name) {
