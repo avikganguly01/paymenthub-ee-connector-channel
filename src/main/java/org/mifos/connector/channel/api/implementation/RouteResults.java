@@ -28,7 +28,7 @@ import org.slf4j.LoggerFactory;
  * pending on a 5xx, so a 4xx must never be answered when the workflow might have started.
  * </p>
  */
-final class RouteResults {
+public final class RouteResults {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(RouteResults.class);
 
@@ -43,7 +43,7 @@ final class RouteResults {
      * <li>any other route failure, or a body without a {@code transactionId}: 500.</li>
      * </ul>
      */
-    static GsmaP2PResponseDto transactionStarted(Exchange exchange, ObjectMapper objectMapper) throws JsonProcessingException {
+    public static GsmaP2PResponseDto transactionStarted(Exchange exchange, ObjectMapper objectMapper) throws JsonProcessingException {
         failIfRouteFailed(exchange);
         String body = exchange.getIn().getBody(String.class);
         GsmaP2PResponseDto response = body == null ? null : objectMapper.readValue(body, GsmaP2PResponseDto.class);
