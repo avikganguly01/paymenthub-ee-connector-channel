@@ -60,13 +60,20 @@ final class VoucherTransfer {
      * An account number names an account only together with its bank, and the same number is used at more than one
      * bank. Payment Hub can't send it to another bank yet: the payer flow tries it on-us at the payer's bank first,
      * where the same number may be another customer's account, and the switch's party lookup doesn't name the payee's
-     * bank. So a payee at another bank, addressed by account number, is refused rather than paid to the wrong customer
+     * bank. So a payee addressed by account number is paid only when the lookup found it at the payer's own bank; one
+     * at another bank, or at a bank the lookup didn't name, is refused rather than paid to the wrong customer
      * (PHEE-578).
      */
     static void refuseUnroutable(Map<String, Object> variables) {
+        if (!"ACCOUNT_ID".equals(String.valueOf(variables.get("payeePartyIdType")))) {
+            return;
+        }
         String payeeBank = payeeBank(variables);
-        Object type = variables.get("payeePartyIdType");
-        if (payeeBank != null && "ACCOUNT_ID".equals(String.valueOf(type)) && !payeeBank.equals(variables.get(PAYER_TENANT))) {
+        if (payeeBank == null) {
+            throw new IllegalStateException("The payee is an account number, and the account lookup didn't name its bank; "
+                    + "an account number is paid only at the payer's own bank, so it isn't paid");
+        }
+        if (!payeeBank.equals(variables.get(PAYER_TENANT))) {
             throw new IllegalStateException("The payee is an account number at " + payeeBank + ", another bank than the payer's; "
                     + "Payment Hub can't route an account number to another bank, so it isn't paid");
         }

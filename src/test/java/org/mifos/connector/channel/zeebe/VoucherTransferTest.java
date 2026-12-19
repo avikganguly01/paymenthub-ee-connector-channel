@@ -89,4 +89,19 @@ class VoucherTransferTest {
         variables.put("partyLookupFspId", "greenbank");
         assertThat(VoucherTransfer.request(variables).getPayee().getPartyIdInfo().getPartyIdType()).isEqualTo(IdentifierType.ACCOUNT_ID);
     }
+
+    /** Fail closed: an account number whose bank the lookup didn't name isn't paid either (PHEE-578). */
+    @Test
+    void anAccountNumberWithNoPayeeBankIsRefused() {
+        Map<String, Object> variables = afterLookup();
+        variables.put("payeePartyIdType", "ACCOUNT_ID");
+        variables.put("payeePartyId", "000000001");
+        variables.remove("partyLookupFspId");
+        assertThatThrownBy(() -> VoucherTransfer.request(variables)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("didn't name its bank");
+
+        variables.put("partyLookupFspId", " ");
+        assertThatThrownBy(() -> VoucherTransfer.request(variables)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("didn't name its bank");
+    }
 }
