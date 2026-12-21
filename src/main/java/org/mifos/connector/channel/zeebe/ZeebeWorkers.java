@@ -2,8 +2,6 @@ package org.mifos.connector.channel.zeebe;
 
 import static java.util.Comparator.naturalOrder;
 import static org.mifos.connector.channel.camel.config.CamelProperties.BATCH_ID;
-import static org.mifos.connector.channel.camel.config.CamelProperties.CLIENTCORRELATIONID;
-import static org.mifos.connector.channel.camel.config.CamelProperties.PARTY_LOOKUP_FSP_ID;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.CHANNEL_REQUEST;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.ERROR_DESCRIPTION;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.ERROR_INFORMATION;
@@ -20,7 +18,6 @@ import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Map;
-import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
@@ -29,13 +26,8 @@ import org.apache.camel.support.DefaultExchange;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.mifos.connector.channel.config.ZeebeProperties;
-import org.mifos.connector.channel.utils.Headers;
-import org.mifos.connector.channel.utils.SpringWrapperUtil;
+import org.mifos.connector.channel.interceptor.IdInterceptor;
 import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
-import org.mifos.connector.common.mojaloop.dto.MoneyData;
-import org.mifos.connector.common.mojaloop.dto.Party;
-import org.mifos.connector.common.mojaloop.dto.PartyIdInfo;
-import org.mifos.connector.common.mojaloop.type.IdentifierType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,8 +56,11 @@ public class ZeebeWorkers {
 
     public static final String MESSAGE = "message";
 
-    public ZeebeWorkers(ZeebeProperties zeebeProperties) {
+    private final IdInterceptor idempotency;
+
+    public ZeebeWorkers(ZeebeProperties zeebeProperties, IdInterceptor idempotency) {
         this.workerMaxJobs = zeebeProperties.client().evenlyAllocatedMaxJobs();
+        this.idempotency = idempotency;
     }
 
     @PostConstruct
@@ -124,36 +119,9 @@ public class ZeebeWorkers {
     }
 
     private void callTransferRoute() {
-        zeebeClient.newWorker().jobType("call-transfer-API").handler((client, job) -> {
-            logger.info("Job '{}' started from process '{}' with key {}", job.getType(), job.getBpmnProcessId(), job.getKey());
-            Map<String, Object> variables = job.getVariablesAsMap();
-            String clientCorrelationId = UUID.randomUUID().toString();
-            Headers headers = new Headers.HeaderBuilder().addHeader("Platform-TenantId", variables.get(PARTY_LOOKUP_FSP_ID).toString())
-                    .addHeader(CLIENTCORRELATIONID, clientCorrelationId).build();
-            variables.put("clientCorrelationId", clientCorrelationId);
-
-            PartyIdInfo payer = new PartyIdInfo(IdentifierType.valueOf(String.valueOf(variables.get("payerIdentifierType"))),
-                    variables.get("payerIdentifier").toString());
-            PartyIdInfo payee = new PartyIdInfo(IdentifierType.valueOf(String.valueOf(variables.get("payerIdentifierType"))),
-                    variables.get("payeePartyId").toString());
-            TransactionChannelRequestDTO channelRequestDTO = new TransactionChannelRequestDTO();
-            Party payeeParty = new Party();
-            payeeParty.setPartyIdInfo(payee);
-            Party payerParty = new Party();
-            payerParty.setPartyIdInfo(payer);
-            channelRequestDTO.setPayee(payeeParty);
-            channelRequestDTO.setPayer(payerParty);
-            MoneyData amount = new MoneyData();
-            amount.setAmount(variables.get("amount").toString());
-            amount.setCurrency(variables.get("currency").toString());
-            channelRequestDTO.setAmount(amount);
-
-            Exchange exchange = SpringWrapperUtil.getDefaultWrappedExchange(producerTemplate.getCamelContext(), headers,
-                    objectMapper.writeValueAsString(channelRequestDTO));
-            producerTemplate.send("direct:post-transfer", exchange);
-            String responseBody = exchange.getIn().getBody(String.class);
-            client.newCompleteCommand(job.getKey()).variables(variables).send();
-        }).name("call-transfer-API").maxJobsActive(workerMaxJobs).open();
+        zeebeClient.newWorker().jobType(VoucherTransferJob.JOB_TYPE)
+                .handler(new VoucherTransferJob(producerTemplate, objectMapper, idempotency)).name(VoucherTransferJob.JOB_TYPE)
+                .maxJobsActive(workerMaxJobs).open();
     }
 
     private void workerSendSuccessToChannel() {
