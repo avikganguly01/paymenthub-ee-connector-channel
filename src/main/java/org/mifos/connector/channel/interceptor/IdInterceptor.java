@@ -145,39 +145,35 @@ public class IdInterceptor implements HandlerInterceptor {
             return false;
         }
         logger.debug("X-CorrelationID value is {}", correlationId);
-        switch (claim(request.getHeader("Platform-TenantId"), correlationId, batchOf(request), request.getRequestURI())) {
-            case Claim.Claimed claimed -> {
-                request.setAttribute(CLAIMED_KEY, claimed.key());
-                request.setAttribute(CLAIM_TOKEN, claimed.token());
-                return true;
-            }
-            case Claim.Released released -> {
-                writeConflict(response, correlationId, "A request with this " + CLIENTCORRELATIONID + " has just finished; retry it");
-                return false;
-            }
-            case Claim.Pending pending -> {
-                logger.info("Request with {} {} is still being processed; answering 409", CLIENTCORRELATIONID, correlationId);
-                writeConflict(response, correlationId, "A request with this " + CLIENTCORRELATIONID + " is still being processed");
-                return false;
-            }
-            case Claim.Answered answered -> {
-                logger.info("Repeated request with {} {}; replaying its response", CLIENTCORRELATIONID, correlationId);
-                response.setStatus(answered.status());
-                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                response.setHeader(CLIENTCORRELATIONID, correlationId);
-                response.setHeader(REPLAY_HEADER, "true");
-                response.getWriter().write(answered.body());
-                return false;
-            }
-            case Claim.Used used -> {
-                logger.debug("X-CorrelationID exists already in redis,attaching error dto to response");
-                PhErrorDTO errorDTO = new PhErrorDTO.PhErrorDTOBuilder(PaymentHubError.TransactionExistsError)
-                        .addErrorParameter(CLIENTCORRELATIONID, correlationId)
-                        .developerMessage("Pass the valid header value for " + CLIENTCORRELATIONID).build();
-                createError(response, errorDTO);
-                response.setHeader(CLIENTCORRELATIONID, correlationId);
-                return false;
-            }
+        Claim found = claim(request.getHeader("Platform-TenantId"), correlationId, batchOf(request), request.getRequestURI());
+        if (found instanceof Claim.Claimed claimed) {
+            request.setAttribute(CLAIMED_KEY, claimed.key());
+            request.setAttribute(CLAIM_TOKEN, claimed.token());
+            return true;
+        } else if (found instanceof Claim.Released) {
+            writeConflict(response, correlationId, "A request with this " + CLIENTCORRELATIONID + " has just finished; retry it");
+            return false;
+        } else if (found instanceof Claim.Pending) {
+            logger.info("Request with {} {} is still being processed; answering 409", CLIENTCORRELATIONID, correlationId);
+            writeConflict(response, correlationId, "A request with this " + CLIENTCORRELATIONID + " is still being processed");
+            return false;
+        } else if (found instanceof Claim.Answered answered) {
+            logger.info("Repeated request with {} {}; replaying its response", CLIENTCORRELATIONID, correlationId);
+            response.setStatus(answered.status());
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.setHeader(CLIENTCORRELATIONID, correlationId);
+            response.setHeader(REPLAY_HEADER, "true");
+            response.getWriter().write(answered.body());
+            return false;
+        } else {
+            // Claim.Used: a key written before PHEE-518, which holds no response to replay
+            logger.debug("X-CorrelationID exists already in redis,attaching error dto to response");
+            PhErrorDTO errorDTO = new PhErrorDTO.PhErrorDTOBuilder(PaymentHubError.TransactionExistsError)
+                    .addErrorParameter(CLIENTCORRELATIONID, correlationId)
+                    .developerMessage("Pass the valid header value for " + CLIENTCORRELATIONID).build();
+            createError(response, errorDTO);
+            response.setHeader(CLIENTCORRELATIONID, correlationId);
+            return false;
         }
     }
 

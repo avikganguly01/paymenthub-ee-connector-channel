@@ -92,31 +92,28 @@ final class VoucherTransferJob implements JobHandler {
 
         boolean guarded = idempotency.enabled();
         Claim claim = guarded ? idempotency.claim(payerTenant, correlationId, null, TRANSFER_API) : null;
-        switch (claim) {
-            case null -> LOGGER.warn(
-                    "call-transfer-API job {}: redis.idempotency is off, so a repeat of this job would start a second " + "transfer",
+        if (claim == null) {
+            LOGGER.warn("call-transfer-API job {}: redis.idempotency is off, so a repeat of this job would start a second transfer",
                     job.getKey());
-            case Claim.Claimed claimed -> LOGGER.debug("call-transfer-API job {} claimed {}", job.getKey(), claimed.key());
-            case Claim.Answered answered -> {
-                LOGGER.info("call-transfer-API job {}: the transfer with {} {} was already started; not started again", job.getKey(),
-                        CLIENTCORRELATIONID, correlationId);
-                started(client, job, correlationId);
-                return;
-            }
-            case Claim.Pending pending -> {
-                outcomeUnknown(client, job, correlationId, guarded,
-                        "another run of this job is starting it, or an earlier run ended without an answer and its claim is kept "
-                                + "until redis.idempotency.pendingTimeout; if the transfer didn't start, delete its idempotency key, then retry");
-                return;
-            }
-            case Claim.Released released -> {
-                outcomeUnknown(client, job, correlationId, guarded, "another run of this job has just finished");
-                return;
-            }
-            case Claim.Used used -> {
-                outcomeUnknown(client, job, correlationId, guarded, "its correlation ID was used before, with no answer kept");
-                return;
-            }
+        } else if (claim instanceof Claim.Claimed claimed) {
+            LOGGER.debug("call-transfer-API job {} claimed {}", job.getKey(), claimed.key());
+        } else if (claim instanceof Claim.Answered) {
+            LOGGER.info("call-transfer-API job {}: the transfer with {} {} was already started; not started again", job.getKey(),
+                    CLIENTCORRELATIONID, correlationId);
+            started(client, job, correlationId);
+            return;
+        } else if (claim instanceof Claim.Pending) {
+            outcomeUnknown(client, job, correlationId, guarded,
+                    "another run of this job is starting it, or an earlier run ended without an answer and its claim is kept "
+                            + "until redis.idempotency.pendingTimeout; if the transfer didn't start, delete its idempotency key, then retry");
+            return;
+        } else if (claim instanceof Claim.Released) {
+            outcomeUnknown(client, job, correlationId, guarded, "another run of this job has just finished");
+            return;
+        } else {
+            // Claim.Used: a key written before PHEE-518, which holds no answer to give
+            outcomeUnknown(client, job, correlationId, guarded, "its correlation ID was used before, with no answer kept");
+            return;
         }
 
         Headers headers = new Headers.HeaderBuilder().addHeader("Platform-TenantId", payerTenant)
