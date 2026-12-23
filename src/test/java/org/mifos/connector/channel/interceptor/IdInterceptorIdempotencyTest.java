@@ -2,6 +2,7 @@ package org.mifos.connector.channel.interceptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
@@ -32,7 +33,7 @@ class IdInterceptorIdempotencyTest {
     void setUp() {
         interceptor = new IdInterceptor(new ChannelRedisProperties("localhost", 6379, "", 0, 30L,
                 new ChannelRedisProperties.Idempotency(true, "clientCorrelationId_batch_tenant_api", Duration.ofHours(24))));
-        interceptor.redisTemplate = redisStandIn.template;
+        interceptor.store = new RedisIdempotencyStore(redisStandIn.template);
         ReflectionTestUtils.setField(interceptor, "apiList", Set.of("/channel/transfer"));
     }
 
@@ -48,6 +49,12 @@ class IdInterceptorIdempotencyTest {
         assertThat(repeat.getStatus()).isEqualTo(200);
         assertThat(repeat.getContentAsString()).isEqualTo("{\"transactionId\":\"tx-1\"}");
         assertThat(repeat.getHeader(IdInterceptor.REPLAY_HEADER)).isEqualTo("true");
+    }
+
+    @Test
+    void aRepeatIsReplayedFromTheMemoryStore() throws Exception {
+        interceptor.store = new MemoryIdempotencyStore(Clock.systemUTC(), 10);
+        aRepeatOfACompletedTransferGetsTheOriginalTransactionId();
     }
 
     @Test
@@ -109,7 +116,7 @@ class IdInterceptorIdempotencyTest {
         // #156: the shipped key is per tenant, so the same CSV uploaded twice (two batches) pays once
         IdInterceptor tenantWide = new IdInterceptor(new ChannelRedisProperties("localhost", 6379, "", 0, 30L,
                 new ChannelRedisProperties.Idempotency(true, "clientCorrelationId_tenant_api", Duration.ofHours(24))));
-        tenantWide.redisTemplate = redisStandIn.template;
+        tenantWide.store = new RedisIdempotencyStore(redisStandIn.template);
         ReflectionTestUtils.setField(tenantWide, "apiList", Set.of("/channel/transfer"));
         MockHttpServletRequest first = request();
         first.addHeader("X-BatchID", "batch-1");
