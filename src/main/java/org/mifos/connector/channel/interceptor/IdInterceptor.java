@@ -31,8 +31,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
-import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -57,27 +55,12 @@ public class IdInterceptor implements HandlerInterceptor {
     private final long cacheRetencyDuration;
 
     @Autowired
-    public RedisTemplate<String, String> redisTemplate;
+    public IdempotencyStore store;
 
     private final Logger logger = LoggerFactory.getLogger(this.getClass());
 
     /** The prefix of a key whose request is still running; the rest is the request's own token. */
     static final String PENDING = "PENDING:";
-
-    /** Keeps the claim with the response, if the key still holds this request's token. */
-    private static final RedisScript<Long> SETTLE = RedisScript.of("""
-            if redis.call('GET', KEYS[1]) == ARGV[1] then
-              redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
-              return 1
-            end
-            return 0""", Long.class);
-
-    /** Deletes the claim, if the key still holds this request's token. */
-    private static final RedisScript<Long> RELEASE = RedisScript.of("""
-            if redis.call('GET', KEYS[1]) == ARGV[1] then
-              return redis.call('DEL', KEYS[1])
-            end
-            return 0""", Long.class);
 
     private final Duration pendingTimeout;
 
@@ -194,10 +177,10 @@ public class IdInterceptor implements HandlerInterceptor {
         String existing = null;
         // twice: if the key disappears between SET NX and GET (released, or expired), the second SET NX can claim it
         for (int attempt = 0; attempt < 2 && existing == null; attempt++) {
-            if (Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(key, token, pendingTimeout))) {
+            if (store.putIfAbsent(key, token, pendingTimeout)) {
                 return new Claim.Claimed(key, token);
             }
-            existing = redisTemplate.opsForValue().get(key);
+            existing = store.get(key);
         }
         if (existing == null) {
             return new Claim.Released();
@@ -233,7 +216,7 @@ public class IdInterceptor implements HandlerInterceptor {
             if (ex == null && status >= 200 && status < 300 && hasTransactionId(body)) {
                 String stored = new StoredResponse(status, body).toJson();
                 long seconds = Duration.ofDays(cacheRetencyDuration).toSeconds();
-                if (!Long.valueOf(1).equals(redisTemplate.execute(SETTLE, List.of(key), claim.token(), stored, String.valueOf(seconds)))) {
+                if (!store.replaceIfEquals(key, claim.token(), stored, Duration.ofSeconds(seconds))) {
                     logger.error("Idempotency key {} no longer held this request's claim; its response was not kept", key);
                 }
             } else if (ex != null || status >= 500) {
@@ -246,7 +229,7 @@ public class IdInterceptor implements HandlerInterceptor {
                 // a 4xx (nothing was started), or a 200 without a transactionId (before PHEE-509 the controllers
                 // answered 200 when their route failed before starting anything): the caller may retry
                 logger.info("Request with key {} answered {} without starting anything; releasing its idempotency claim", key, status);
-                redisTemplate.execute(RELEASE, List.of(key), claim.token());
+                store.removeIfEquals(key, claim.token());
             }
         } catch (RuntimeException e) {
             // the response has been sent; the claim stays PENDING until redis.idempotency.pendingTimeout, so a repeat
