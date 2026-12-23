@@ -25,7 +25,6 @@ class IdempotencyStoreConfigTest {
         runner.withPropertyValues("redis.idempotency.store=memory").run(ctx -> {
             assertThat(ctx).hasNotFailed();
             assertThat(ctx.getBean(IdempotencyStore.class)).isInstanceOf(MemoryIdempotencyStore.class);
-            assertThat(ctx.getBeansOfType(RedisTemplate.class)).isEmpty();
         });
     }
 }

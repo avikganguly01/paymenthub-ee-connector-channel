@@ -54,16 +54,7 @@ class IdInterceptorIdempotencyTest {
     @Test
     void aRepeatIsReplayedFromTheMemoryStore() throws Exception {
         interceptor.store = new MemoryIdempotencyStore(Clock.systemUTC(), 10);
-        MockHttpServletRequest first = request();
-        assertThat(interceptor.preHandle(first, new MockHttpServletResponse(), null)).isTrue();
-        first.setAttribute(IdInterceptor.RESPONSE_BODY, "{\"transactionId\":\"tx-1\"}");
-        interceptor.afterCompletion(first, new MockHttpServletResponse(), null, null);
-
-        MockHttpServletResponse repeat = new MockHttpServletResponse();
-        assertThat(interceptor.preHandle(request(), repeat, null)).isFalse();
-        assertThat(repeat.getStatus()).isEqualTo(200);
-        assertThat(repeat.getContentAsString()).isEqualTo("{\"transactionId\":\"tx-1\"}");
-        assertThat(repeat.getHeader(IdInterceptor.REPLAY_HEADER)).isEqualTo("true");
+        aRepeatOfACompletedTransferGetsTheOriginalTransactionId();
     }
 
     @Test
