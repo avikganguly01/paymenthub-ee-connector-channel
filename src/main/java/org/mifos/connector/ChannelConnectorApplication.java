@@ -16,6 +16,7 @@ import org.mifos.connector.gsmastub.configuration.LocalDateTimeConverter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -80,6 +81,7 @@ public class ChannelConnectorApplication {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "redis.idempotency.store", havingValue = "redis", matchIfMissing = true)
     JedisConnectionFactory jedisConnectionFactory() {
         JedisConnectionFactory jedisConnectionFactory = redisRouteConfig.setupConnector();
         jedisConnectionFactory.setDatabase(redisDatabase);
@@ -87,6 +89,7 @@ public class ChannelConnectorApplication {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "redis.idempotency.store", havingValue = "redis", matchIfMissing = true)
     public RedisTemplate<String, String> redisTemplate() {
         RedisTemplate<String, String> template = new RedisTemplate<>();
         template.setKeySerializer(new StringRedisSerializer());
