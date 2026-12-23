@@ -80,20 +80,20 @@ class MemoryIdempotencyStoreTest {
     }
 
     @Test
-    void capEvictsExpiredFirstThenEarliestExpiry() {
+    void capEvictsExpiredFirstThenTheOldestClaim() {
         MemoryIdempotencyStore capped = new MemoryIdempotencyStore(clock, 2);
         capped.putIfAbsent("a", "1", Duration.ofHours(1));
-        capped.putIfAbsent("b", "1", Duration.ofHours(2));
+        capped.putIfAbsent("c", "1", Duration.ofHours(2));
         clock.advance(Duration.ofMinutes(90));
-        capped.putIfAbsent("c", "1", Duration.ofHours(1));
+        capped.putIfAbsent("b", "1", Duration.ofMinutes(20));
         assertThat(capped.get("a")).isNull();
-        assertThat(capped.get("b")).isEqualTo("1");
         assertThat(capped.get("c")).isEqualTo("1");
+        assertThat(capped.get("b")).isEqualTo("1");
 
         capped.putIfAbsent("d", "1", Duration.ofHours(3));
-        // b expires at 2h, c at 2h30: b has the earliest expiry
-        assertThat(capped.get("b")).isNull();
-        assertThat(capped.get("c")).isEqualTo("1");
+        // c is the oldest live claim; b expires first but is newer
+        assertThat(capped.get("c")).isNull();
+        assertThat(capped.get("b")).isEqualTo("1");
         assertThat(capped.get("d")).isEqualTo("1");
     }
 

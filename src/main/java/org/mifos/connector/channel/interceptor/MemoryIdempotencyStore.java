@@ -3,8 +3,10 @@ package org.mifos.connector.channel.interceptor;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Idempotency claims kept inside this JVM: a bounded map whose entries expire, for a single instance. */
 public class MemoryIdempotencyStore implements IdempotencyStore {
@@ -12,11 +14,13 @@ public class MemoryIdempotencyStore implements IdempotencyStore {
     private record Entry(String value, Instant expiresAt) {
     }
 
+    private final Logger logger = LoggerFactory.getLogger(this.getClass());
+
     private final Clock clock;
 
     private final int maxEntries;
 
-    private final Map<String, Entry> entries = new HashMap<>();
+    private final Map<String, Entry> entries = new LinkedHashMap<>();
 
     public MemoryIdempotencyStore(Clock clock, int maxEntries) {
         this.clock = clock;
@@ -79,9 +83,9 @@ public class MemoryIdempotencyStore implements IdempotencyStore {
         Instant now = clock.instant();
         entries.values().removeIf(e -> !e.expiresAt().isAfter(now));
         if (entries.size() >= maxEntries) {
-            // ponytail: O(n) scan only when full
-            entries.entrySet().stream().min(Map.Entry.comparingByValue(java.util.Comparator.comparing(Entry::expiresAt)))
-                    .ifPresent(e -> entries.remove(e.getKey()));
+            // ponytail: O(n) sweep when full; the oldest claim goes, never a newer one still in flight
+            logger.warn("Idempotency store is full ({} entries): dropped the oldest claim", entries.size());
+            entries.remove(entries.keySet().iterator().next());
         }
     }
 }
