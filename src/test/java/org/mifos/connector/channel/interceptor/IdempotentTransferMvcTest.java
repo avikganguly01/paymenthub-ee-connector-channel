@@ -69,7 +69,7 @@ class IdempotentTransferMvcTest {
 
         IdInterceptor interceptor = new IdInterceptor(new ChannelRedisProperties("localhost", 6379, "", 0, 30L,
                 new ChannelRedisProperties.Idempotency(true, "clientCorrelationId_batch_tenant_api", Duration.ofHours(24))));
-        interceptor.redisTemplate = redis.template;
+        interceptor.store = new RedisIdempotencyStore(redis.template);
         ReflectionTestUtils.setField(interceptor, "apiList", Set.of("/channel/transfer"));
 
         mvc = MockMvcBuilders.standaloneSetup(controller).addInterceptors(interceptor)

@@ -36,7 +36,7 @@ class IdInterceptorApiListTest {
             // ready-made singletons: a bean definition would autowire ChannelRouteBuilder's own fields into the mock
             .withInitializer(context -> {
                 context.getBeanFactory().registerSingleton("channelRouteBuilder", mock(ChannelRouteBuilder.class));
-                context.getBeanFactory().registerSingleton("redisTemplate", redisTemplate);
+                context.getBeanFactory().registerSingleton("idempotencyStore", new RedisIdempotencyStore(redisTemplate));
             }).withBean(IdInterceptor.class);
 
     @Test

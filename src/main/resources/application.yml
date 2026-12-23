@@ -118,6 +118,9 @@ redis:
     # paid every row twice, because nothing de-duplicates the upload itself. Callers keep request IDs unique
     # per tenant.
     keyFormat: "clientCorrelationId_tenant_api"
+    # redis (the default) or memory. memory keeps claims inside this JVM, for a single
+    # instance such as the lite edition; there, also exclude Spring Boot's RedisAutoConfiguration.
+    store: redis
     apiList: "/channel/transfer,/channel/collection,/channel/gsma/transaction,/channel/transactionRequest"
 
 bpmns:
