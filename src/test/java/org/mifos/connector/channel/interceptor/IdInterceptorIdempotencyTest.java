@@ -32,7 +32,7 @@ class IdInterceptorIdempotencyTest {
     void setUp() {
         interceptor = new IdInterceptor(new ChannelRedisProperties("localhost", 6379, "", 0, 30L,
                 new ChannelRedisProperties.Idempotency(true, "clientCorrelationId_batch_tenant_api", Duration.ofHours(24))));
-        interceptor.redisTemplate = redisStandIn.template;
+        interceptor.store = new RedisIdempotencyStore(redisStandIn.template);
         ReflectionTestUtils.setField(interceptor, "apiList", Set.of("/channel/transfer"));
     }
 
@@ -109,7 +109,7 @@ class IdInterceptorIdempotencyTest {
         // #156: the shipped key is per tenant, so the same CSV uploaded twice (two batches) pays once
         IdInterceptor tenantWide = new IdInterceptor(new ChannelRedisProperties("localhost", 6379, "", 0, 30L,
                 new ChannelRedisProperties.Idempotency(true, "clientCorrelationId_tenant_api", Duration.ofHours(24))));
-        tenantWide.redisTemplate = redisStandIn.template;
+        tenantWide.store = new RedisIdempotencyStore(redisStandIn.template);
         ReflectionTestUtils.setField(tenantWide, "apiList", Set.of("/channel/transfer"));
         MockHttpServletRequest first = request();
         first.addHeader("X-BatchID", "batch-1");
