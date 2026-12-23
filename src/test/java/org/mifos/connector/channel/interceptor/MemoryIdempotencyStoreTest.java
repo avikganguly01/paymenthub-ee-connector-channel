@@ -82,8 +82,8 @@ class MemoryIdempotencyStoreTest {
     @Test
     void capEvictsExpiredFirstThenTheOldestClaim() {
         MemoryIdempotencyStore capped = new MemoryIdempotencyStore(clock, 2);
-        capped.putIfAbsent("a", "1", Duration.ofHours(1));
         capped.putIfAbsent("c", "1", Duration.ofHours(2));
+        capped.putIfAbsent("a", "1", Duration.ofHours(1));
         clock.advance(Duration.ofMinutes(90));
         capped.putIfAbsent("b", "1", Duration.ofMinutes(20));
         assertThat(capped.get("a")).isNull();
