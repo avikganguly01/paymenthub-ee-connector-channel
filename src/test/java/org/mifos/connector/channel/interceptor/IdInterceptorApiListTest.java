@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.mifos.connector.channel.camel.routes.ChannelRouteBuilder;
 import org.mifos.connector.channel.config.ChannelRedisProperties;
@@ -32,7 +33,8 @@ class IdInterceptorApiListTest {
             .withPropertyValues("redis.idempotency.apiList=/channel/transfer, /channel/transactionRequest")
             .withBean(ChannelRedisProperties.class,
                     () -> new ChannelRedisProperties("localhost", 6379, "", 0, 1L,
-                            new ChannelRedisProperties.Idempotency(true, "clientCorrelationId_tenant_api", java.time.Duration.ofHours(24))))
+                            new ChannelRedisProperties.Idempotency(true, "clientCorrelationId_tenant_api", java.time.Duration.ofHours(24),
+                                    Set.of())))
             // ready-made singletons: a bean definition would autowire ChannelRouteBuilder's own fields into the mock
             .withInitializer(context -> {
                 context.getBeanFactory().registerSingleton("channelRouteBuilder", mock(ChannelRouteBuilder.class));
@@ -66,6 +68,8 @@ class IdInterceptorApiListTest {
 
             assertThat(interceptor.preHandle(request, response, null)).isFalse();
             assertThat(response.getStatus()).isEqualTo(400);
+            assertThat(response.getContentAsString()).contains("\"errorCode\":\"MandatoryValueNotSupplied\"",
+                    "Pass the valid header value for X-CorrelationID");
         });
     }
 

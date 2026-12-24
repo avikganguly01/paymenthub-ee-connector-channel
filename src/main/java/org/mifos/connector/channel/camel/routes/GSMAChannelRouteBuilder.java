@@ -22,6 +22,7 @@ import org.apache.camel.Exchange;
 import org.apache.camel.LoggingLevel;
 import org.apache.camel.component.bean.validator.BeanValidationException;
 import org.apache.camel.model.dataformat.JsonLibrary;
+import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.mifos.connector.channel.config.BpmnFlowProperties;
@@ -245,6 +246,9 @@ public class GSMAChannelRouteBuilder extends ErrorHandlerRouteBuilder {
 
                     extraVariables.put(GSMA_CHANNEL_REQUEST, objectMapper.writeValueAsString(gsmaChannelRequest));
                     extraVariables.put(NOTE, gsmaChannelRequest.getDescriptionText());
+                    if (StringUtils.isNotBlank(clientCorrelationId)) {
+                        extraVariables.put("clientCorrelationId", clientCorrelationId);
+                    }
 
                     String transactionId = zeebeProcessStarter.startZeebeWorkflow(tenantSpecificBpmn,
                             objectMapper.writeValueAsString(channelRequest), extraVariables);
@@ -255,7 +259,6 @@ public class GSMAChannelRouteBuilder extends ErrorHandlerRouteBuilder {
                     gsmaResponse.setNotificationMethod("polling");
                     gsmaResponse.setObjectReference("");
                     gsmaResponse.setPollLimit("");
-                    extraVariables.put("clientCorrelationId", clientCorrelationId);
 
                     exchange.getIn().setBody(objectMapper.writeValueAsString(gsmaResponse));
                     exchange.getIn().setHeader(Exchange.HTTP_RESPONSE_CODE, constant(202));

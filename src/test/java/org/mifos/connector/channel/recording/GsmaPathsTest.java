@@ -3,6 +3,7 @@ package org.mifos.connector.channel.recording;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.grpc.Status;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
@@ -42,11 +43,6 @@ class GsmaPathsTest extends ChannelRecording {
     @Test
     void aDepositStartsTheRemittanceAndIsPending() {
         assertDepositStarted(post(DEPOSIT, BODY, "Platform-TenantId", "greenbank", "X-CorrelationID", null));
-    }
-
-    @Test
-    void today_theCorrelationIdOfADepositIsNotInItsWorkflow() {
-        assertDepositStarted(post(DEPOSIT, BODY, "Platform-TenantId", "greenbank", "X-CorrelationID", "c-deposit"));
     }
 
     @ParameterizedTest
@@ -159,22 +155,26 @@ class GsmaPathsTest extends ChannelRecording {
     @ParameterizedTest
     @ValueSource(strings = { TRANSFER, DEPOSIT })
     void aMissingWorkflowIsAnsweredAsSuch(String path) {
-        assertProcessNotFound(path, Status.Code.NOT_FOUND);
-    }
-
-    @ParameterizedTest
-    @CsvSource({ TRANSFER + ", INVALID_ARGUMENT", TRANSFER + ", UNAVAILABLE", TRANSFER + ", DEADLINE_EXCEEDED",
-            DEPOSIT + ", INVALID_ARGUMENT", DEPOSIT + ", UNAVAILABLE", DEPOSIT + ", DEADLINE_EXCEEDED" })
-    void today_anyOtherZeebeErrorIsAnsweredAsAMissingWorkflow(String path, Status.Code code) {
-        assertProcessNotFound(path, code);
-    }
-
-    private void assertProcessNotFound(String path, Status.Code code) {
-        ZEEBE.failStarts(code);
+        ZEEBE.failStarts(Status.Code.NOT_FOUND);
 
         assertNotStarted(send(path, "greenbank", BODY),
                 json(412, "{\"responseCode\":\"01\",\"responseDescription\":\"Process definition not found\"}"));
         assertThat(zeebeCalls()).containsExactly("newCreateInstanceCommand");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            INVALID_ARGUMENT  | 400 | Zeebe refused the request
+            UNAVAILABLE       | 503 | Zeebe is unavailable; the outcome is unknown
+            DEADLINE_EXCEEDED | 504 | Zeebe didn't answer in time; the outcome is unknown
+            """)
+    void anyOtherZeebeErrorIsAnsweredByItsCode(Status.Code code, int status, String error) {
+        for (String path : List.of(TRANSFER, DEPOSIT)) {
+            ZEEBE.failStarts(code);
+
+            assertNotStarted(send(path, "greenbank", BODY), json(status, "{\"error\":\"" + error + "\"}"));
+        }
+        assertThat(zeebeCalls()).containsExactly("newCreateInstanceCommand", "newCreateInstanceCommand");
     }
 
     private void assertDepositStarted(Answer answer) {

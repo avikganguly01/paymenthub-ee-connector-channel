@@ -17,6 +17,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -86,6 +87,8 @@ public abstract class ChannelRecording {
     private int port;
 
     private long testStarted;
+
+    protected HttpHeaders lastHeaders;
 
     static ZeebeClient zeebeClient() {
         return ZEEBE.client();
@@ -198,6 +201,7 @@ public abstract class ChannelRecording {
         }
         try {
             HttpResponse<String> response = HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+            lastHeaders = response.headers();
             String contentType = response.headers().firstValue("Content-Type").orElse(null);
             boolean json = contentType != null && contentType.startsWith("application/json") && !response.body().isEmpty();
             return new Answer(response.statusCode(), contentType, json ? parse(response.body()) : response.body());

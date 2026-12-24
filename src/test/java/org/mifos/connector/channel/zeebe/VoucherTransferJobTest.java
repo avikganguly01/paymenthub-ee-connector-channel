@@ -83,7 +83,7 @@ class VoucherTransferJobTest {
         });
         camel.start();
         idempotency = new IdInterceptor(new ChannelRedisProperties("localhost", 6379, "", 0, 30L,
-                new ChannelRedisProperties.Idempotency(true, "clientCorrelationId_tenant_api", Duration.ofHours(24))));
+                new ChannelRedisProperties.Idempotency(true, "clientCorrelationId_tenant_api", Duration.ofHours(24), Set.of())));
         idempotency.store = new RedisIdempotencyStore(redis.template);
         handler = new VoucherTransferJob(camel.createProducerTemplate(), new ObjectMapper(), idempotency);
     }
@@ -251,7 +251,7 @@ class VoucherTransferJobTest {
     @Test
     void withIdempotencyOffTheTransferStartsAndTheIncidentTextSaysARetryIsNotGuarded() throws Exception {
         IdInterceptor off = new IdInterceptor(new ChannelRedisProperties("localhost", 6379, "", 0, 30L,
-                new ChannelRedisProperties.Idempotency(false, "clientCorrelationId_tenant_api", Duration.ofHours(24))));
+                new ChannelRedisProperties.Idempotency(false, "clientCorrelationId_tenant_api", Duration.ofHours(24), Set.of())));
         off.store = new RedisIdempotencyStore(redis.template);
         VoucherTransferJob unguarded = new VoucherTransferJob(camel.createProducerTemplate(), new ObjectMapper(), off);
 

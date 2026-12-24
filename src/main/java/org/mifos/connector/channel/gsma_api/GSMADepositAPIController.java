@@ -6,6 +6,7 @@ import io.camunda.zeebe.client.api.command.ClientStatusException;
 import io.grpc.Status;
 import org.apache.camel.Exchange;
 import org.apache.camel.ProducerTemplate;
+import org.mifos.connector.channel.api.implementation.RouteResults;
 import org.mifos.connector.channel.utils.Headers;
 import org.mifos.connector.channel.utils.SpringWrapperUtil;
 import org.mifos.connector.common.gsma.dto.GSMATransaction;
@@ -30,8 +31,9 @@ public class GSMADepositAPIController implements GSMADepositAPI {
                 objectMapper.writeValueAsString(requestBody));
         producerTemplate.send("direct:post-gsma-deposit", exchange);
         Exception cause = exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Exception.class);
-        if (cause instanceof ClientStatusException) {
-            throw new ClientStatusException(Status.FAILED_PRECONDITION, cause);
+        if (cause instanceof ClientStatusException zeebe) {
+            // NOT_FOUND keeps its answer, GlobalExceptionMapper's 412
+            throw zeebe.getStatusCode() == Status.Code.NOT_FOUND ? zeebe : RouteResults.zeebeFailure(zeebe);
         }
 
         String body = exchange.getIn().getBody(String.class);

@@ -81,7 +81,7 @@ public final class RouteResults {
      * an instance behind (DEADLINE_EXCEEDED: the broker may have created it before the client gave up) and is 5xx,
      * outcome unknown. Before, every code was answered 412, so a timed-out transfer looked rejected and was retried.
      */
-    static RouteFailedException zeebeFailure(ClientStatusException failure) {
+    public static RouteFailedException zeebeFailure(ClientStatusException failure) {
         Status.Code code = failure.getStatusCode();
         LOGGER.warn("Zeebe answered {} to a payment request", code);
         return switch (code) {

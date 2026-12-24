@@ -28,5 +28,25 @@ This is the front door of Payment Hub. Other connectors (AMS, mojaloop, mpesa, a
 - `dev` is the active development branch — all PRs should target `dev`.
 - `main` holds released versions.
 
+## Repeating a request
+These paths are checked for repeats:
+
+- `X-CorrelationID` is required (`redis.idempotency.apiList`): `/channel/transfer`, `/channel/collection`, `/channel/gsma/transaction`, `/channel/transactionRequest`.
+- `X-CorrelationID` is optional (`redis.idempotency.optional-header-api-list`): `/channel/gsma/transfer`, `/channel/gsma/deposit`. A client that leaves out `X-CorrelationID` on the two GSMA paths can pay twice. A blank header counts as left out.
+
+With the shipped key format, an ID counts per tenant and per path. What a repeat gets depends on how the first request went:
+
+| The first request | A repeat with the same ID |
+|---|---|
+| is still running | 409, nothing starts |
+| succeeded | the first answer with `X-Idempotent-Replay: true`, nothing starts. The body of the repeat is not compared |
+| got a 4xx (nothing was started) | handled as a new request |
+| got a 5xx, such as a 503 or 504 from Zeebe (the payment may have started) | 409, nothing starts |
+
+A success is remembered for 30 days (`redis.cacheRetencyDuration`). After a 5xx the ID stays blocked for 24 hours (`redis.idempotency.pendingTimeout`). After these times a repeat starts a new payment, so check whether the first one ran before you send it again.
+
+With `redis.idempotency.enabled=false` nothing is checked.
+With `redis.idempotency.store=memory` the IDs are lost when the service restarts, and the oldest one is dropped when 100,000 are held. A repeat of a lost ID starts a new payment.
+
 ## Contributing
 See [contributing.md](contributing.md), our [Code of Conduct](CODE_OF_CONDUCT.md) and the [security policy](security.md).

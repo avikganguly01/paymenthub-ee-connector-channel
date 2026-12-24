@@ -50,6 +50,8 @@ public class IdInterceptor implements HandlerInterceptor {
     @Value("${redis.idempotency.apiList}")
     private Set<String> apiList;
 
+    private final Set<String> optionalHeaderApiList;
+
     private final String keyFormat;
 
     private final long cacheRetencyDuration;
@@ -81,13 +83,15 @@ public class IdInterceptor implements HandlerInterceptor {
         this.keyFormat = redisProperties.idempotency().keyFormat();
         this.cacheRetencyDuration = redisProperties.cacheRetencyDuration();
         this.pendingTimeout = redisProperties.idempotency().pendingTimeout();
+        this.optionalHeaderApiList = redisProperties.idempotency().optionalHeaderApiList();
     }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
 
         if (redisIdempotencyEnabled) {
-            if (apiList.contains(request.getRequestURI())) {
+            if (apiList.contains(request.getRequestURI()) || (optionalHeaderApiList.contains(request.getRequestURI())
+                    && StringUtils.isNotBlank(request.getHeader(CLIENTCORRELATIONID)))) {
                 logger.debug("redis idempotency is enabled for this api,checking for idempotency");
                 return checkIdempotency(request, response);
             } else {
@@ -206,9 +210,10 @@ public class IdInterceptor implements HandlerInterceptor {
     }
 
     /**
-     * Settles a claim by the answer its request got: a 2xx with a {@code transactionId} keeps the response for
-     * {@code redis.cacheRetencyDuration} days, for a repeat to be given; a 4xx (nothing was started) deletes the claim,
-     * so that the caller can retry; a 5xx or an exception (the outcome is unknown) leaves it pending.
+     * Settles a claim by the answer its request got: a 2xx with a {@code transactionId} (a GSMA deposit's
+     * {@code serverCorrelationId}) keeps the response for {@code redis.cacheRetencyDuration} days, for a repeat to be
+     * given; a 4xx (nothing was started) deletes the claim, so that the caller can retry; a 5xx or an exception (the
+     * outcome is unknown) leaves it pending.
      */
     public void settle(Claim.Claimed claim, int status, String body, Exception ex) {
         String key = claim.key();
@@ -264,7 +269,8 @@ public class IdInterceptor implements HandlerInterceptor {
 
     private static boolean hasTransactionId(String body) {
         try {
-            JsonNode id = StoredResponse.MAPPER.readTree(body).path("transactionId");
+            JsonNode answer = StoredResponse.MAPPER.readTree(body);
+            JsonNode id = answer.has("transactionId") ? answer.path("transactionId") : answer.path("serverCorrelationId");
             return id.isTextual() && !id.asText().isBlank();
         } catch (JsonProcessingException e) {
             return false;

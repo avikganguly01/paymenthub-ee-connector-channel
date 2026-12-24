@@ -3,6 +3,7 @@ package org.mifos.connector.channel.config;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
+import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
@@ -53,7 +54,17 @@ public record ChannelRedisProperties(@NotNull String host, @NotNull Integer port
      *            request finished). Until then, a repeat gets 409, which is safer than a second payment; an operator
      *            can delete the key to let it through. Keep it well above the callers' retry horizon (Zeebe re-delivers
      *            a job after 5 minutes by default).
+     * @param optionalHeaderApiList
+     *            paths where {@code X-CorrelationID} is optional: a request is checked only if it sends one. Not read
+     *            from {@code apiList}, so a deployment that sets that list keeps these.
      */
-    public record Idempotency(@NotNull Boolean enabled, @NotNull String keyFormat, @DefaultValue("24h") Duration pendingTimeout) {
+    public record Idempotency(@NotNull Boolean enabled, @NotNull String keyFormat, @DefaultValue("24h") Duration pendingTimeout,
+            Set<String> optionalHeaderApiList) {
+
+        public Idempotency {
+            if (optionalHeaderApiList == null) {
+                optionalHeaderApiList = Set.of("/channel/gsma/transfer", "/channel/gsma/deposit");
+            }
+        }
     }
 }
