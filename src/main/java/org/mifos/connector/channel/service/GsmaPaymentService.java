@@ -1,6 +1,6 @@
 package org.mifos.connector.channel.service;
 
-import static org.mifos.connector.channel.camel.config.CamelProperties.BATCH_ID;
+import static org.mifos.connector.channel.utils.Constants.BATCH_ID;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.GSMA_CHANNEL_REQUEST;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.IS_RTP_REQUEST;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.NOTE;

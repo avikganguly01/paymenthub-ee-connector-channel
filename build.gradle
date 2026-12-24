@@ -63,7 +63,7 @@ configurations.all {
 }
 
 dependencies {
-    // Mifos Platform BOM pins Spring Boot 3.4, Camel 4, Zeebe 8, Jakarta EE 10
+    // Mifos Platform BOM pins Spring Boot 3.4, Zeebe 8, Jakarta EE 10
     // and every other shared library version. Do NOT hardcode managed versions.
     // This is a deployable application (leaf node), so use enforcedPlatform().
     implementation enforcedPlatform('org.mifos:paymenthub-ee-bom:2.0.0-SNAPSHOT')
@@ -71,30 +71,30 @@ dependencies {
     implementation 'com.google.code.gson:gson'
     // The old exclude of org.springframework.boot from connector-common is gone:
     // common 2.0.0 aligns on the same BOM, no version conflict to work around.
-    implementation 'org.mifos:paymenthub-ee-core:2.0.0-SNAPSHOT'
-    implementation 'org.apache.camel.springboot:camel-spring-boot-starter'
+    implementation('org.mifos:paymenthub-ee-core:2.0.0-SNAPSHOT') {
+        exclude group: 'org.apache.camel'
+    }
     implementation 'org.springframework.boot:spring-boot-starter'
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    implementation 'org.apache.camel:camel-endpointdsl'
-    implementation 'org.apache.camel:camel-jetty'
-    implementation 'org.apache.camel:camel-http'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework:spring-web'
-    implementation 'org.apache.camel:camel-bean-validator'
-    implementation 'org.apache.camel:camel-undertow'
-    implementation 'org.apache.camel.springboot:camel-jackson-starter'
     implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
     implementation 'org.json:json'
     implementation 'io.camunda:zeebe-client-java'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    testImplementation(testFixtures('org.mifos:paymenthub-ee-core:2.0.0-SNAPSHOT'))
+    testImplementation(testFixtures('org.mifos:paymenthub-ee-core:2.0.0-SNAPSHOT')) {
+        exclude group: 'org.apache.camel'
+    }
     testImplementation 'org.wiremock:wiremock-standalone:3.13.1'
+    testImplementation 'com.tngtech.archunit:archunit:1.4.1'
     testImplementation 'org.junit.jupiter:junit-jupiter-api'
     testImplementation 'org.junit.jupiter:junit-jupiter-engine'
     implementation 'commons-codec:commons-codec'
     implementation 'commons-io:commons-io'
-    implementation 'org.apache.camel:camel-spring-redis'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+    // for the JedisConnectionFactory in ChannelConnectorApplication; the starter brings Lettuce only
+    implementation 'redis.clients:jedis'
     // springfox removed: incompatible with Spring Boot 3; the only code
     // reference was an unused wildcard import. springdoc serves the OpenAPI UI.
     implementation 'com.github.joschi.jackson:jackson-datatype-threetenbp:2.6.4'

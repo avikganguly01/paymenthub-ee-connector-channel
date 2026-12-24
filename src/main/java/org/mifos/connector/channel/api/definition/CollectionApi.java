@@ -1,6 +1,6 @@
 package org.mifos.connector.channel.api.definition;
 
-import static org.mifos.connector.channel.camel.config.CamelProperties.PAYMENT_SCHEME_HEADER;
+import static org.mifos.connector.channel.utils.Constants.PAYMENT_SCHEME_HEADER;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import java.util.concurrent.ExecutionException;

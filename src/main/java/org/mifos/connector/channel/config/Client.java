@@ -1,4 +1,4 @@
-package org.mifos.connector.channel.camel.config;
+package org.mifos.connector.channel.config;
 
 public class Client {
 

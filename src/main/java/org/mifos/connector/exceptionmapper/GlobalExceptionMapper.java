@@ -5,7 +5,6 @@ import static org.mifos.connector.channel.utils.ConnectorChannelEnum.PROCESS_DEF
 
 import io.camunda.zeebe.client.api.command.ClientStatusException;
 import org.json.JSONObject;
-import org.mifos.connector.channel.camel.UnknownTenantException;
 import org.mifos.connector.channel.model.GlobalExceptionMapperDTO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,7 +42,7 @@ public class GlobalExceptionMapper {
                 .body(new JSONObject().put("error", ex.getMessage()).toString());
     }
 
-    /** A payment route's own failure: its status and body (PHEE-509). */
+    /** A failed payment start or lookup: its status and body (PHEE-509). */
     @ExceptionHandler(ApiErrorException.class)
     public ResponseEntity<String> handleApiError(ApiErrorException ex) {
         String body = ex.body() == null ? "" : ex.body();

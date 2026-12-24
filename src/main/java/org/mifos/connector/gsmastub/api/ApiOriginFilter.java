@@ -11,7 +11,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Optional;
 
-import static org.mifos.connector.channel.camel.config.CamelProperties.PLATFORM_TENANT_ID;
+import static org.mifos.connector.channel.utils.Constants.PLATFORM_TENANT_ID;
 
 @jakarta.annotation.Generated(value = "io.swagger.codegen.v3.generators.java.SpringCodegen", date = "2022-09-27T11:46:46.417Z[GMT]")
 

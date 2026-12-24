@@ -1,7 +1,7 @@
 package org.mifos.connector.channel.zeebe;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.mifos.connector.channel.camel.config.CamelProperties.CLIENTCORRELATIONID;
+import static org.mifos.connector.channel.utils.Constants.CLIENTCORRELATIONID;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;

@@ -7,17 +7,16 @@ import io.grpc.Status;
 import jakarta.validation.ConstraintViolationException;
 import java.util.List;
 import java.util.concurrent.Callable;
-import org.apache.camel.Exchange;
 import org.json.JSONException;
 import org.json.JSONObject;
-import org.mifos.connector.channel.camel.UnknownTenantException;
 import org.mifos.connector.channel.gsma_api.GsmaP2PResponseDto;
 import org.mifos.connector.exceptionmapper.ApiErrorException;
+import org.mifos.connector.exceptionmapper.UnknownTenantException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Turns the outcome of a payment start, or of a route, into the API's answer.
+ * Turns the outcome of a payment start or a lookup into the API's answer.
  *
  * <p>
  * The controllers only checked for a Zeebe rejection and answered 200 for every other failure, with a null
@@ -68,20 +67,6 @@ public final class ApiErrors {
         }
     }
 
-    /** Throws a {@link ApiErrorException} if the route failed. */
-    static void failIfRouteFailed(Exchange exchange) {
-        Integer status = exchange.getIn().getHeader(Exchange.HTTP_RESPONSE_CODE, Integer.class);
-        if (status != null && status >= 400) {
-            throw new ApiErrorException(status, exchange.getIn().getBody(String.class));
-        }
-        Exception failure = exchange.getException() != null ? exchange.getException()
-                : exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Exception.class);
-        if (failure != null) {
-            throw failed(failure);
-        }
-    }
-
-    // a route's own handlers have answered invalid input before this sees it: these branches are for the services
     private static ApiErrorException failed(Exception failure) {
         if (failure instanceof ConstraintViolationException invalid) {
             return violations(invalid.getConstraintViolations().stream()

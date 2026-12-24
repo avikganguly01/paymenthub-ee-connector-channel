@@ -167,7 +167,7 @@ class IdInterceptorIdempotencyTest {
 
     @Test
     void a200WithoutATransactionIdIsNotKept() throws Exception {
-        // the controllers answer 200 {"transactionId":null} when their route failed (PHEE-509)
+        // the controllers answer 200 {"transactionId":null} when the start failed (PHEE-509)
         MockHttpServletRequest first = request();
         interceptor.preHandle(first, new MockHttpServletResponse(), null);
         first.setAttribute(IdInterceptor.RESPONSE_BODY, "{\"transactionId\":null}");

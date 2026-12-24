@@ -1,7 +1,7 @@
 package org.mifos.connector.exceptionmapper;
 
 /**
- * A payment start or a Camel route behind an API endpoint failed: the endpoint answers with this status and body.
+ * A payment start or a lookup behind an API endpoint failed: the endpoint answers with this status and body.
  */
 public class ApiErrorException extends RuntimeException {
 
@@ -9,7 +9,7 @@ public class ApiErrorException extends RuntimeException {
     private final String body;
 
     public ApiErrorException(int status, String body) {
-        super("route failed with HTTP " + status);
+        super("request failed with HTTP " + status);
         this.status = status;
         this.body = body;
     }

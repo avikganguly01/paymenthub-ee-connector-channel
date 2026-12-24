@@ -45,8 +45,8 @@ import org.springframework.test.context.bean.override.convention.TestBean;
  * nothing, and must not depend on Camel to compile.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = { "server.ssl.enabled=false",
-        "camel.server-port=0", "redis.idempotency.store=memory", "dfspids=greenbank,redbank,purplebank",
-        "operations.url=${others.url}/api/v1", "rest.authorization.host=${others.url}", "identity.channel.clients[0].tenant=greenbank",
+        "redis.idempotency.store=memory", "dfspids=greenbank,redbank,purplebank", "operations.url=${others.url}/api/v1",
+        "rest.authorization.host=${others.url}", "identity.channel.clients[0].tenant=greenbank",
         "identity.channel.clients[0].clientId=channel-greenbank", "identity.channel.clients[0].clientSecret=secret",
         "identity.channel.clients[1].tenant=redbank", "identity.channel.clients[1].clientId=channel-redbank",
         "identity.channel.clients[1].clientSecret=p%ss w+rd" })

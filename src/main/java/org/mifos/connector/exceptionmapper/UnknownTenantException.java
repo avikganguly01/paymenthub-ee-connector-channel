@@ -1,4 +1,4 @@
-package org.mifos.connector.channel.camel;
+package org.mifos.connector.exceptionmapper;
 
 /**
  * A request named a tenant this connector isn't configured for. A client error: the API answers 400 (PHEE-509; it was a

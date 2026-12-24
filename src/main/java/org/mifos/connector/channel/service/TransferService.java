@@ -1,7 +1,7 @@
 package org.mifos.connector.channel.service;
 
-import static org.mifos.connector.channel.camel.config.CamelProperties.BATCH_ID;
-import static org.mifos.connector.channel.camel.config.CamelProperties.REGISTERING_INSTITUTION_ID;
+import static org.mifos.connector.channel.utils.Constants.BATCH_ID;
+import static org.mifos.connector.channel.utils.Constants.REGISTERING_INSTITUTION_ID;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.IS_RTP_REQUEST;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.TENANT_ID;
 import static org.mifos.connector.common.mojaloop.type.InitiatorType.CONSUMER;

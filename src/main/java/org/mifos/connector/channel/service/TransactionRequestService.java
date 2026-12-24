@@ -1,6 +1,6 @@
 package org.mifos.connector.channel.service;
 
-import static org.mifos.connector.channel.camel.config.CamelProperties.AUTH_TYPE;
+import static org.mifos.connector.channel.utils.Constants.AUTH_TYPE;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.IS_AUTHORISATION_REQUIRED;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.IS_RTP_REQUEST;
 import static org.mifos.connector.common.mojaloop.type.InitiatorType.CONSUMER;

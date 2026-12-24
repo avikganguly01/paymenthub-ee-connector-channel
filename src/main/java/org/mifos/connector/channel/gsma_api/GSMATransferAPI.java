@@ -1,6 +1,6 @@
 package org.mifos.connector.channel.gsma_api;
 
-import static org.mifos.connector.channel.camel.config.CamelProperties.BATCH_ID_HEADER;
+import static org.mifos.connector.channel.utils.Constants.BATCH_ID_HEADER;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import org.mifos.connector.common.gsma.dto.GSMATransaction;

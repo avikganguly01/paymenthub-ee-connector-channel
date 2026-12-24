@@ -1,6 +1,6 @@
 package org.mifos.connector.channel.api.definition;
 
-import static org.mifos.connector.channel.camel.config.CamelProperties.CLIENTCORRELATIONID;
+import static org.mifos.connector.channel.utils.Constants.CLIENTCORRELATIONID;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.TRANSACTION_ID;
 
 import com.fasterxml.jackson.core.JsonProcessingException;

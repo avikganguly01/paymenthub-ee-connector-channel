@@ -1,6 +1,6 @@
 package org.mifos.connector.channel.api.definition;
 
-import static org.apache.camel.Exchange.CONTENT_TYPE;
+import static org.springframework.http.HttpHeaders.CONTENT_TYPE;
 
 import org.mifos.connector.channel.model.ValidationRequestDTO;
 import org.mifos.connector.channel.model.ValidationResponseDTO;

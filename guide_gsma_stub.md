@@ -96,7 +96,6 @@ Delete the below-mentioned models from `model` package and replace there uses wi
 
 
 ### PS
-* The endpoint are available on tomcat server port and not on the camel server port. So by default all the camle endpoints are accesible on `5000` port whereas WebMvc endpoints are accesible on `8080` port.
 * To make sure endpoints are working fine, try running the below curl request.
     ```bash
     # for localhost

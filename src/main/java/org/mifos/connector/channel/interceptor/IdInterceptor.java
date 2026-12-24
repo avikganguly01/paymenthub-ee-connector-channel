@@ -1,8 +1,8 @@
 package org.mifos.connector.channel.interceptor;
 
-import static org.mifos.connector.channel.camel.config.CamelProperties.BATCH_ID_HEADER;
-import static org.mifos.connector.channel.camel.config.CamelProperties.CLIENTCORRELATIONID;
-import static org.mifos.connector.channel.camel.config.CamelProperties.PROGRAM_BATCH_ID_HEADER;
+import static org.mifos.connector.channel.utils.Constants.BATCH_ID_HEADER;
+import static org.mifos.connector.channel.utils.Constants.CLIENTCORRELATIONID;
+import static org.mifos.connector.channel.utils.Constants.PROGRAM_BATCH_ID_HEADER;
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.apache.commons.lang3.StringUtils;
-import org.mifos.connector.channel.camel.routes.ChannelRouteBuilder;
 import org.mifos.connector.channel.config.ChannelRedisProperties;
 import org.mifos.connector.common.channel.dto.PhErrorDTO;
 import org.mifos.connector.common.exception.PaymentHubError;
@@ -39,9 +38,6 @@ import org.springframework.web.util.UrlPathHelper;
 @Component
 @Primary
 public class IdInterceptor implements HandlerInterceptor {
-
-    @Autowired
-    ChannelRouteBuilder channelRouteBuilder;
 
     private final Boolean redisIdempotencyEnabled;
 
@@ -237,7 +233,7 @@ public class IdInterceptor implements HandlerInterceptor {
                         ex != null ? 500 : status);
             } else {
                 // a 4xx (nothing was started), or a 200 without a transactionId (before PHEE-509 the controllers
-                // answered 200 when their route failed before starting anything): the caller may retry
+                // answered 200 when the start failed before starting anything): the caller may retry
                 logger.info("Request with key {} answered {} without starting anything; releasing its idempotency claim", key, status);
                 store.removeIfEquals(key, claim.token());
             }

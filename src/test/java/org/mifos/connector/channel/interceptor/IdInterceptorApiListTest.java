@@ -9,7 +9,6 @@ import static org.mockito.Mockito.when;
 import java.time.Duration;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
-import org.mifos.connector.channel.camel.routes.ChannelRouteBuilder;
 import org.mifos.connector.channel.config.ChannelRedisProperties;
 import org.springframework.boot.convert.ApplicationConversionService;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -35,11 +34,9 @@ class IdInterceptorApiListTest {
                     () -> new ChannelRedisProperties("localhost", 6379, "", 0, 1L,
                             new ChannelRedisProperties.Idempotency(true, "clientCorrelationId_tenant_api", java.time.Duration.ofHours(24),
                                     Set.of())))
-            // ready-made singletons: a bean definition would autowire ChannelRouteBuilder's own fields into the mock
-            .withInitializer(context -> {
-                context.getBeanFactory().registerSingleton("channelRouteBuilder", mock(ChannelRouteBuilder.class));
-                context.getBeanFactory().registerSingleton("idempotencyStore", new RedisIdempotencyStore(redisTemplate));
-            }).withBean(IdInterceptor.class);
+            .withInitializer(
+                    context -> context.getBeanFactory().registerSingleton("idempotencyStore", new RedisIdempotencyStore(redisTemplate)))
+            .withBean(IdInterceptor.class);
 
     @Test
     @SuppressWarnings("unchecked")

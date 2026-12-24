@@ -1,6 +1,6 @@
 package org.mifos.connector.channel.api.definition;
 
-import static org.mifos.connector.channel.camel.config.CamelProperties.CLIENTCORRELATIONID;
+import static org.mifos.connector.channel.utils.Constants.CLIENTCORRELATIONID;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import org.mifos.connector.channel.model.TxnStateResponseDTO;

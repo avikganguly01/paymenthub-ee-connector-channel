@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
+import org.mifos.connector.channel.config.ChannelRedisProperties;
 import org.mifos.connector.channel.interceptor.IdempotencyStore;
 import org.mifos.connector.channel.interceptor.MemoryIdempotencyStore;
 import org.mifos.connector.channel.interceptor.RedisIdempotencyStore;
@@ -26,5 +27,11 @@ class IdempotencyStoreConfigTest {
             assertThat(ctx).hasNotFailed();
             assertThat(ctx.getBean(IdempotencyStore.class)).isInstanceOf(MemoryIdempotencyStore.class);
         });
+    }
+
+    @Test
+    void theClientForTheRedisStoreIsShipped() {
+        var redis = new ChannelRedisProperties("localhost", 6379, "", 0, 1L, null);
+        new RedisRouteConfig(redis).setupConnector().afterPropertiesSet();
     }
 }

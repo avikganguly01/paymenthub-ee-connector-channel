@@ -2,9 +2,9 @@ package org.mifos.connector.channel.service;
 
 import java.util.List;
 import java.util.Optional;
-import org.mifos.connector.channel.camel.UnknownTenantException;
 import org.mifos.connector.channel.properties.TenantImplementation;
 import org.mifos.connector.channel.properties.TenantImplementationProperties;
+import org.mifos.connector.exceptionmapper.UnknownTenantException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 

@@ -20,9 +20,8 @@ import org.springframework.context.annotation.Configuration;
 class ShippedConfigBindsTest {
 
     @Configuration(proxyBeanMethods = false)
-    @EnableConfigurationProperties({ BpmnFlowProperties.class, ChannelRedisProperties.class, ConnectorCamelProperties.class,
-            DestinationProperties.class, MpesaNotificationProperties.class, OperationsProperties.class, RestAuthorizationProperties.class,
-            ZeebeProperties.class })
+    @EnableConfigurationProperties({ BpmnFlowProperties.class, ChannelRedisProperties.class, DestinationProperties.class,
+            MpesaNotificationProperties.class, OperationsProperties.class, RestAuthorizationProperties.class, ZeebeProperties.class })
     static class AllRecords {}
 
     @Configuration(proxyBeanMethods = false)
@@ -32,10 +31,6 @@ class ShippedConfigBindsTest {
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties(ChannelRedisProperties.class)
     static class OnlyRedis {}
-
-    @Configuration(proxyBeanMethods = false)
-    @EnableConfigurationProperties(ConnectorCamelProperties.class)
-    static class OnlyCamel {}
 
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties(DestinationProperties.class)
@@ -59,8 +54,8 @@ class ShippedConfigBindsTest {
 
     /** One configuration class per record, keyed by the prefix that record binds. */
     private static final Map<String, Class<?>> ONE_RECORD_EACH = Map.of("bpmn.flows", OnlyBpmnFlows.class, "redis", OnlyRedis.class,
-            "camel", OnlyCamel.class, "destination", OnlyDestination.class, "mpesa.notification", OnlyMpesaNotification.class, "operations",
-            OnlyOperations.class, "rest.authorization", OnlyRestAuthorization.class, "zeebe", OnlyZeebe.class);
+            "destination", OnlyDestination.class, "mpesa.notification", OnlyMpesaNotification.class, "operations", OnlyOperations.class,
+            "rest.authorization", OnlyRestAuthorization.class, "zeebe", OnlyZeebe.class);
 
     private ApplicationContextRunner runner() {
         return new ApplicationContextRunner().withConfiguration(
@@ -77,7 +72,6 @@ class ShippedConfigBindsTest {
             assertThat(context).hasNotFailed();
             assertThat(context.getBean(BpmnFlowProperties.class).paymentTransfer()).isEqualTo("PayerFundTransfer-{dfspid}");
             assertThat(context.getBean(BpmnFlowProperties.class).specialPayerPrefix()).isEmpty();
-            assertThat(context.getBean(ConnectorCamelProperties.class).serverPort()).isEqualTo(5000);
             assertThat(context.getBean(DestinationProperties.class).dfspid()).isEqualTo("greenbank");
             assertThat(context.getBean(MpesaNotificationProperties.class).success().enabled()).isFalse();
             assertThat(context.getBean(MpesaNotificationProperties.class).failure().enabled()).isTrue();

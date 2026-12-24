@@ -1,9 +1,9 @@
 package org.mifos.connector.channel.api.definition;
 
-import static org.mifos.connector.channel.camel.config.CamelProperties.BATCH_ID_HEADER;
-import static org.mifos.connector.channel.camel.config.CamelProperties.CLIENTCORRELATIONID;
-import static org.mifos.connector.channel.camel.config.CamelProperties.PAYEE_DFSP_ID;
-import static org.mifos.connector.channel.camel.config.CamelProperties.REGISTERING_INSTITUTION_ID;
+import static org.mifos.connector.channel.utils.Constants.BATCH_ID_HEADER;
+import static org.mifos.connector.channel.utils.Constants.CLIENTCORRELATIONID;
+import static org.mifos.connector.channel.utils.Constants.PAYEE_DFSP_ID;
+import static org.mifos.connector.channel.utils.Constants.REGISTERING_INSTITUTION_ID;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import org.mifos.connector.channel.gsma_api.GsmaP2PResponseDto;
