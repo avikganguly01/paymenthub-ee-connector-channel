@@ -10,9 +10,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mifos.connector.channel.recording.ChannelRecording;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ContextConfiguration;
 
 class GsmaRepeatsTest extends ChannelRecording {
@@ -24,6 +27,9 @@ class GsmaRepeatsTest extends ChannelRecording {
              "creditParty":[{"key":"accountid","value":"24450523"}]}""";
 
     private final String id = UUID.randomUUID().toString();
+
+    @Autowired
+    private IdInterceptor interceptor;
 
     @ParameterizedTest
     @CsvSource({ TRANSFER + ",", TRANSFER + ", ''", DEPOSIT + ",", DEPOSIT + ", ''" })
@@ -40,7 +46,7 @@ class GsmaRepeatsTest extends ChannelRecording {
         Answer first = send(path, id, BODY);
         Answer second = send(path, id, BODY);
 
-        assertSameAnswer(second, first);
+        assertReplay(second, first);
         assertThat(lastHeaders.firstValue(IdInterceptor.REPLAY_HEADER)).hasValue("true");
         assertThat(ZEEBE.started()).hasSize(1);
     }
@@ -75,6 +81,36 @@ class GsmaRepeatsTest extends ChannelRecording {
         assertThat(zeebeCalls()).containsExactly("newCreateInstanceCommand", "newCreateInstanceCommand");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { TRANSFER, DEPOSIT })
+    void aRefusedAnswerFormatKeepsTheId(String path) {
+        String[] headers = { "Platform-TenantId", "greenbank", "X-CorrelationID", id, "Accept", "text/plain" };
+
+        assertThat(post(path, BODY, headers).status()).isEqualTo(406);
+        assertThat(post(path, BODY, headers).status()).isEqualTo(409);
+        assertThat(ZEEBE.started()).hasSize(1);
+    }
+
+    @Test
+    void aPathParameterDoesNotAvoidTheCheck() {
+        Answer first = send(TRANSFER, id, BODY);
+
+        assertReplay(send(TRANSFER + ";a=1", id, BODY), first);
+        assertThat(ZEEBE.started()).hasSize(1);
+    }
+
+    @Test
+    void aContextPathDoesNotAvoidTheCheck() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/ph" + TRANSFER);
+        request.setContextPath("/ph");
+        request.addHeader("X-CorrelationID", id);
+        MockHttpServletResponse repeat = new MockHttpServletResponse();
+
+        assertThat(interceptor.preHandle(request, new MockHttpServletResponse(), null)).isTrue();
+        assertThat(interceptor.preHandle(request, repeat, null)).isFalse();
+        assertThat(repeat.getStatus()).isEqualTo(409);
+    }
+
     @Test
     void aDepositCanBeFoundByItsId() {
         send(DEPOSIT, id, BODY);
@@ -102,15 +138,15 @@ class GsmaRepeatsTest extends ChannelRecording {
             Answer first = post(TRANSFER, BODY, "Platform-TenantId", "greenbank", "X-CorrelationID", id);
             Answer second = post(TRANSFER, BODY, "Platform-TenantId", "greenbank", "X-CorrelationID", id);
 
-            assertSameAnswer(second, first);
+            assertReplay(second, first);
             assertThat(ZEEBE.started()).hasSize(1);
         }
     }
 
-    /** A replay's Content-Type also names a charset, so only status and body are compared. */
-    private static void assertSameAnswer(Answer second, Answer first) {
+    private static void assertReplay(Answer second, Answer first) {
         assertThat(first.status()).isEqualTo(200);
         assertThat(second.status()).isEqualTo(200);
+        assertThat(second.contentType()).isEqualTo("application/json;charset=ISO-8859-1");
         assertThat(second.body()).isEqualTo(first.body());
     }
 

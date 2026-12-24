@@ -64,7 +64,9 @@ public class GlobalExceptionMapper {
     /**
      * A request Spring refused before any handler ran: an unknown path (404), a method the path doesn't take (405), an
      * unsupported content type, a missing header or parameter (400). Nothing was started, so its own status, not 500
-     * "outcome unknown", which told a client with a typo to hold or retry a payment; and no stack trace in the log.
+     * "outcome unknown", which told a client with a typo to hold or retry a payment; and no stack trace in the log. A
+     * 406 is the exception: Spring finds it when it writes the answer, after the handler ran, so a payment may have
+     * started.
      */
     @ExceptionHandler({ NoResourceFoundException.class, NoHandlerFoundException.class, HttpRequestMethodNotSupportedException.class,
             HttpMediaTypeNotSupportedException.class, HttpMediaTypeNotAcceptableException.class, ServletRequestBindingException.class })

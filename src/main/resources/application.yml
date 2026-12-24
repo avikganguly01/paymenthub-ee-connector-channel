@@ -122,8 +122,6 @@ redis:
     # instance such as the lite edition; there, also exclude Spring Boot's RedisAutoConfiguration.
     store: redis
     apiList: "/channel/transfer,/channel/collection,/channel/gsma/transaction,/channel/transactionRequest"
-    # Here X-CorrelationID is optional: a request is checked only if it sends one.
-    optional-header-api-list: "/channel/gsma/transfer,/channel/gsma/deposit"
 
 bpmns:
   tenants:

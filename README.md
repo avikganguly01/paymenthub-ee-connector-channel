@@ -32,7 +32,9 @@ This is the front door of Payment Hub. Other connectors (AMS, mojaloop, mpesa, a
 These paths are checked for repeats:
 
 - `X-CorrelationID` is required (`redis.idempotency.apiList`): `/channel/transfer`, `/channel/collection`, `/channel/gsma/transaction`, `/channel/transactionRequest`.
-- `X-CorrelationID` is optional (`redis.idempotency.optional-header-api-list`): `/channel/gsma/transfer`, `/channel/gsma/deposit`. A client that leaves out `X-CorrelationID` on the two GSMA paths can pay twice. A blank header counts as left out.
+- `X-CorrelationID` is optional (`redis.idempotency.optional-header-api-list`, default `/channel/gsma/transfer,/channel/gsma/deposit`; an empty value switches this check off). If a path is also in `apiList`, the header is required there. A client that leaves out `X-CorrelationID` on the two GSMA paths can pay twice. A blank header counts as left out.
+
+A client that sends the same ID for different payments gets the first payment's answer, and the later payments do not start.
 
 With the shipped key format, an ID counts per tenant and per path. What a repeat gets depends on how the first request went:
 
@@ -40,13 +42,15 @@ With the shipped key format, an ID counts per tenant and per path. What a repeat
 |---|---|
 | is still running | 409, nothing starts |
 | succeeded | the first answer with `X-Idempotent-Replay: true`, nothing starts. The body of the repeat is not compared |
-| got a 4xx (nothing was started) | handled as a new request |
-| got a 5xx, such as a 503 or 504 from Zeebe (the payment may have started) | 409, nothing starts |
+| got a 4xx other than 406 (nothing was started) | handled as a new request |
+| got a 406 (the `Accept` header leaves out JSON) or a 5xx, such as a 503 or 504 from Zeebe (the payment may have started) | 409, nothing starts |
 
-A success is remembered for 30 days (`redis.cacheRetencyDuration`). After a 5xx the ID stays blocked for 24 hours (`redis.idempotency.pendingTimeout`). After these times a repeat starts a new payment, so check whether the first one ran before you send it again.
+A success is remembered for 30 days (`redis.cacheRetencyDuration`). After a 406 or 5xx the ID stays blocked for 24 hours (`redis.idempotency.pendingTimeout`). After these times a repeat starts a new payment, so check whether the first one ran before you send it again.
+
+If Redis cannot be reached, a checked request gets 500 and nothing starts. No ID is kept, so send it again.
 
 With `redis.idempotency.enabled=false` nothing is checked.
-With `redis.idempotency.store=memory` the IDs are lost when the service restarts, and the oldest one is dropped when 100,000 are held. A repeat of a lost ID starts a new payment.
+With `redis.idempotency.store=memory` each running copy keeps its own IDs, so two copies each accept the same ID once. The IDs are lost when the service restarts, and the oldest one is dropped when 100,000 are held. A repeat of a lost ID starts a new payment.
 
 ## Contributing
 See [contributing.md](contributing.md), our [Code of Conduct](CODE_OF_CONDUCT.md) and the [security policy](security.md).

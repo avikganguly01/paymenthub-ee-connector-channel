@@ -34,6 +34,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.util.UrlPathHelper;
 
 @Component
 @Primary
@@ -90,10 +91,13 @@ public class IdInterceptor implements HandlerInterceptor {
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
 
         if (redisIdempotencyEnabled) {
-            if (apiList.contains(request.getRequestURI()) || (optionalHeaderApiList.contains(request.getRequestURI())
-                    && StringUtils.isNotBlank(request.getHeader(CLIENTCORRELATIONID)))) {
+            // without context path and path parameters, so that neither gets a request past the optional list
+            String path = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
+            if (apiList.contains(request.getRequestURI())) {
                 logger.debug("redis idempotency is enabled for this api,checking for idempotency");
-                return checkIdempotency(request, response);
+                return checkIdempotency(request, response, request.getRequestURI());
+            } else if (optionalHeaderApiList.contains(path) && StringUtils.isNotBlank(request.getHeader(CLIENTCORRELATIONID))) {
+                return checkIdempotency(request, response, path);
             } else {
                 logger.debug("redis idempotency is disabled for this api,proceeding with request");
             }
@@ -121,7 +125,7 @@ public class IdInterceptor implements HandlerInterceptor {
      * and nothing is paid twice. A repeat while the first is still running gets 409.
      * </p>
      */
-    private boolean checkIdempotency(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    private boolean checkIdempotency(HttpServletRequest request, HttpServletResponse response, String api) throws IOException {
         String correlationId = request.getHeader(CLIENTCORRELATIONID);
         if (StringUtils.isBlank(correlationId)) {
             logger.debug("X-CorrelationID is missing,attaching error dto to response");
@@ -132,7 +136,7 @@ public class IdInterceptor implements HandlerInterceptor {
             return false;
         }
         logger.debug("X-CorrelationID value is {}", correlationId);
-        Claim found = claim(request.getHeader("Platform-TenantId"), correlationId, batchOf(request), request.getRequestURI());
+        Claim found = claim(request.getHeader("Platform-TenantId"), correlationId, batchOf(request), api);
         if (found instanceof Claim.Claimed claimed) {
             request.setAttribute(CLAIMED_KEY, claimed.key());
             request.setAttribute(CLAIM_TOKEN, claimed.token());
@@ -212,8 +216,8 @@ public class IdInterceptor implements HandlerInterceptor {
     /**
      * Settles a claim by the answer its request got: a 2xx with a {@code transactionId} (a GSMA deposit's
      * {@code serverCorrelationId}) keeps the response for {@code redis.cacheRetencyDuration} days, for a repeat to be
-     * given; a 4xx (nothing was started) deletes the claim, so that the caller can retry; a 5xx or an exception (the
-     * outcome is unknown) leaves it pending.
+     * given; a 4xx (nothing was started) deletes the claim, so that the caller can retry; a 406, a 5xx or an exception
+     * (the payment may have started) leaves it pending.
      */
     public void settle(Claim.Claimed claim, int status, String body, Exception ex) {
         String key = claim.key();
@@ -224,7 +228,8 @@ public class IdInterceptor implements HandlerInterceptor {
                 if (!store.replaceIfEquals(key, claim.token(), stored, Duration.ofSeconds(seconds))) {
                     logger.error("Idempotency key {} no longer held this request's claim; its response was not kept", key);
                 }
-            } else if (ex != null || status >= 500) {
+            } else if (ex != null || status >= 500 || status == HttpServletResponse.SC_NOT_ACCEPTABLE) {
+                // 406: Spring finds it only when it writes the answer, so the workflow has already started
                 // a 5xx means the outcome is unknown: the workflow may have started (a Zeebe timeout, PHEE-509).
                 // Releasing would let a repeat start it again, so the claim stays pending: a repeat gets 409 until
                 // redis.idempotency.pendingTimeout, or until an operator checks the transfer and deletes the key
