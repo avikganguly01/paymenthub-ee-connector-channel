@@ -33,8 +33,8 @@ public record ZeebeProperties(@NotNull @Valid Broker broker, @NotNull @Valid Cli
      * @param maxExecutionThreads
      *            size of the job worker execution thread pool
      * @param evenlyAllocatedMaxJobs
-     *            how many jobs a single worker keeps active
+     *            how many jobs a single worker keeps active; if not set, the threads divided by the workers
      */
-    public record Client(@NotNull Integer maxExecutionThreads, @NotNull Integer evenlyAllocatedMaxJobs) {
+    public record Client(@NotNull Integer maxExecutionThreads, Integer evenlyAllocatedMaxJobs) {
     }
 }

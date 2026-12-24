@@ -83,7 +83,7 @@ class ShippedConfigBindsTest {
             assertThat(context.getBean(MpesaNotificationProperties.class).failure().enabled()).isTrue();
             assertThat(context.getBean(OperationsProperties.class).endpoint().transactionReq()).isEqualTo("/transactionRequests/?");
             assertThat(context.getBean(RestAuthorizationProperties.class).host()).isEqualTo("http://localhost:8080");
-            assertThat(context.getBean(ZeebeProperties.class).client().evenlyAllocatedMaxJobs()).isEqualTo(1000);
+            assertThat(context.getBean(ZeebeProperties.class).client().evenlyAllocatedMaxJobs()).isNull();
             assertThat(context.getBean(ChannelRedisProperties.class).idempotency().keyFormat()).isEqualTo("clientCorrelationId_tenant_api");
             assertThat(context.getBean(ChannelRedisProperties.class).cacheRetencyDuration()).isEqualTo(30L);
             assertThat(context.getBean(ChannelRedisProperties.class).idempotency().pendingTimeout())

@@ -1,16 +1,9 @@
 package org.mifos.connector.channel.gsma_api;
 
-import static org.mifos.connector.channel.camel.config.CamelProperties.BATCH_ID;
-
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.camunda.zeebe.client.api.command.ClientStatusException;
 import io.grpc.Status;
-import org.apache.camel.Exchange;
-import org.apache.camel.ProducerTemplate;
 import org.mifos.connector.channel.api.implementation.RouteResults;
-import org.mifos.connector.channel.utils.Headers;
-import org.mifos.connector.channel.utils.SpringWrapperUtil;
+import org.mifos.connector.channel.service.GsmaPaymentService;
 import org.mifos.connector.common.channel.dto.PhErrorDTO;
 import org.mifos.connector.common.gsma.dto.GSMATransaction;
 import org.slf4j.Logger;
@@ -23,36 +16,28 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class GSMATransferAPIController implements GSMATransferAPI {
 
-    private Logger logger = LoggerFactory.getLogger(this.getClass());
+    private static final Logger LOGGER = LoggerFactory.getLogger(GSMATransferAPIController.class);
 
     @Autowired
-    private ProducerTemplate producerTemplate;
-
-    @Autowired
-    ObjectMapper objectMapper;
+    private GsmaPaymentService payments;
 
     @Override
-    public ResponseEntity<Object> gsmatransfer(String tenant, String correlationId, String batchId, GSMATransaction requestBody)
-            throws JsonProcessingException {
-        org.mifos.connector.channel.utils.Headers headers = new Headers.HeaderBuilder().addHeader("Platform-TenantId", tenant)
-                .addHeader("X-CorrelationID", correlationId).addHeader(BATCH_ID, batchId).build();
-        Exchange exchange = SpringWrapperUtil.getDefaultWrappedExchange(producerTemplate.getCamelContext(), headers,
-                objectMapper.writeValueAsString(requestBody));
-        logger.info("Batch id: " + batchId);
-        producerTemplate.send("direct:post-gsma-transfer", exchange);
-        Exception cause = exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Exception.class);
-        if (cause instanceof ClientStatusException zeebe) {
+    public ResponseEntity<Object> gsmatransfer(String tenant, String correlationId, String batchId, GSMATransaction requestBody) {
+        LOGGER.info("Batch id: {}", batchId);
+        try {
+            PhErrorDTO refusal = payments.check(requestBody);
+            if (refusal != null) {
+                return new ResponseEntity<>(refusal, HttpStatus.BAD_REQUEST);
+            }
+            GsmaP2PResponseDto response = new GsmaP2PResponseDto();
+            response.transactionId = payments.startTransfer(tenant, correlationId, batchId, requestBody);
+            return new ResponseEntity<>(response, HttpStatus.OK);
+        } catch (ClientStatusException zeebe) {
             // NOT_FOUND keeps its answer, GlobalExceptionMapper's 412
             throw zeebe.getStatusCode() == Status.Code.NOT_FOUND ? zeebe : RouteResults.zeebeFailure(zeebe);
-        }
-
-        String body = exchange.getIn().getBody(String.class);
-        try {
-            if (body.contains("error")) {
-                return new ResponseEntity<>(objectMapper.readValue(body, PhErrorDTO.class), HttpStatus.BAD_REQUEST);
-            }
-            return new ResponseEntity<>(objectMapper.readValue(body, GsmaP2PResponseDto.class), HttpStatus.OK);
-        } catch (Exception e) {
+        } catch (Exception failure) {
+            // not the message: it can quote the request
+            LOGGER.error("GSMA transfer failed: {}", failure.getClass().getSimpleName());
             return new ResponseEntity<>(null, HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
