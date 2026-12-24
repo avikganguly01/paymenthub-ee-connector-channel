@@ -13,6 +13,18 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # The tests use core's test fixtures, which no Maven repository has yet.
+      - name: Check out core
+        uses: actions/checkout@v4
+        with:
+          repository: avikganguly01/paymenthub-ee-core
+          ref: lite
+          path: core
+      # core/ goes away again because the format check below would look into it.
+      - name: Publish core to the local Maven repository
+        run: |
+          (cd core && ./gradlew publishToMavenLocal)
+          rm -rf core
       - name: Assemble project
         run: ./gradlew clean build
       - name: Build Docker image
