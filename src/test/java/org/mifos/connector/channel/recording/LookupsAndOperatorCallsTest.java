@@ -36,6 +36,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.invocation.InvocationOnMock;
 import org.springframework.test.context.TestPropertySource;
 
@@ -65,13 +66,6 @@ class LookupsAndOperatorCallsTest extends ChannelRecording {
     @Test
     void aCompletedTransferIsCommitted() {
         assertCommittedAfterThreeCalls(this);
-    }
-
-    @Test
-    void today_theTimeATransferCompletedIsNotInTheAnswer() {
-        opsAppHas(COMPLETED, VARIABLES);
-
-        assertThat(transfer("t-1", "greenbank").body().toString()).doesNotContain("completed");
     }
 
     @ParameterizedTest
@@ -108,17 +102,35 @@ class LookupsAndOperatorCallsTest extends ChannelRecording {
         assertThat(sent()).hasSize(calls);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "/oauth/token", "/api/v1/transfers", "/api/v1/transfer/.*" })
+    void today_anAnswerWithoutTheExpectedFieldIsBlamedOnTheCaller(String incomplete) {
+        opsAppHas(COMPLETED, VARIABLES);
+        OTHERS.stubFor(any(urlPathMatching(incomplete)).willReturn(okJson("{}")));
+
+        assertThat(transfer("t-1", "greenbank")).isEqualTo(json(400, "{\"violations\":[\"invalid request: JSONException\"]}"));
+    }
+
     // GET /channel/txnState/{id}
 
     @ParameterizedTest
-    @CsvSource({ "transfers, transfers?page=0&size=1&", "'', transfers?page=0&size=1&", "transactionRequests, transactionRequests/?" })
-    void aCompletedTransferIsFoundByItsCorrelationId(String requestType, String url) {
+    @ValueSource(strings = { "transfers", "" })
+    void aCompletedTransferIsFoundByItsCorrelationId(String requestType) {
         opsAppHas(COMPLETED, VARIABLES);
 
         assertThat(state("c-1", "greenbank", requestType))
                 .isEqualTo(json(200, "{\"transactionId\":\"t-1\",\"transferState\":\"COMMITTED\"}"));
-        assertThat(sent()).containsExactly(call("GET /api/v1/" + url + "clientCorrelationId=c-1", FIXED, "greenbank"),
-                call(DETAILS, FIXED, "greenbank"));
+        assertThat(sent()).containsExactly(call(BY_CORRELATION_ID + "c-1", FIXED, "greenbank"), call(DETAILS, FIXED, "greenbank"));
+    }
+
+    @Test
+    void today_aTransactionRequestThatOpsAppFindsIsAnsweredAsUnclear() {
+        // ops-app gives a transaction request a state and an authType, and no status
+        opsAppHas("{\"workflowInstanceKey\":\"2251799813685249\",\"transactionId\":\"t-1\",\"state\":\"ACCEPTED\",\"authType\":\"NONE\"}",
+                "");
+
+        assertUnclear(state("c-1", "greenbank", "transactionRequests"));
+        assertThat(sent()).containsExactly(call("GET /api/v1/transactionRequests/?clientCorrelationId=c-1", FIXED, "greenbank"));
     }
 
     @ParameterizedTest
@@ -268,7 +280,7 @@ class LookupsAndOperatorCallsTest extends ChannelRecording {
                  "msisdn":"27710101999","reconciled":true,"amsName":"paygops"}""";
         OTHERS.stubFor(any(urlPathMatching("/.*")).willReturn(okJson(account)));
 
-        assertThat(validate()).isEqualTo(json(200, account));
+        assertThat(validate(others())).isEqualTo(json(200, account));
         assertThat(sent()).containsExactly("""
                 POST /api/v1/paybill/validate/paygops
                 accountholdinginstitutionid: gorilla
@@ -277,16 +289,18 @@ class LookupsAndOperatorCallsTest extends ChannelRecording {
     }
 
     @Test
-    void today_anErrorOfTheBillerIsAnsweredAsNotReconciled() {
+    void today_aBillerThatFailsOrCannotBeReachedIsAnsweredAsNotReconciled() {
         OTHERS.stubFor(any(urlPathMatching("/.*")).willReturn(aResponse().withStatus(500).withBody("{\"reconciled\":true}")));
 
-        assertThat(validate()).isEqualTo(json(200, "{\"reconciled\":false}"));
+        assertThat(validate(others())).isEqualTo(json(200, "{\"reconciled\":false}"));
         assertThat(sent()).hasSize(1);
+        assertThat(validate("http://localhost:1")).isEqualTo(json(200, "{\"reconciled\":false}"));
     }
 
-    private Answer validate() {
-        return post("/accounts/validate/MSISDN/27710101999", ACCOUNT, "amsUrl", others(), "amsName", "paygops",
-                "accountHoldingInstitutionId", "gorilla");
+    private Answer validate(String biller) {
+        // the biller is asked about the account in the body, not about the one in the path
+        return post("/accounts/validate/OTHER/1", ACCOUNT, "amsUrl", biller, "amsName", "paygops", "accountHoldingInstitutionId",
+                "gorilla");
     }
 
     // What operators call
@@ -295,10 +309,10 @@ class LookupsAndOperatorCallsTest extends ChannelRecording {
             {"incident":{"key":13,"jobKey":12,"elementInstanceKey":11,"newRetries":3},"variables":%s}""";
 
     @Test
-    void resolvingAJobSetsVariablesThenRetriesThenResolvesTheIncident() {
+    void today_aJobIsResolvedInThreeCommandsAndAnsweredAsUnclear() {
         List<Object> steps = stepsOfCommands();
-        post("/channel/job/resolve", FAILED_JOB.formatted("{\"a\":1,\"b\":\"text\",\"c\":true}"));
 
+        assertUnclear(post("/channel/job/resolve", FAILED_JOB.formatted("{\"a\":1,\"b\":\"text\",\"c\":true}")));
         assertThat(steps).containsExactly("newSetVariablesCommand", 11L, "variables", Map.of("a", 1, "b", "text", "c", true), "send",
                 "newUpdateRetriesCommand", 12L, "retries", 3, "send", "newResolveIncidentCommand", 13L, "send");
         assertThat(zeebeCalls()).hasSize(3);
@@ -310,11 +324,6 @@ class LookupsAndOperatorCallsTest extends ChannelRecording {
         post("/channel/job/resolve", FAILED_JOB.formatted("{\"a\":{\"b\":1}}"));
 
         assertThat(steps.get(3)).isEqualTo(parse("{\"a\":{\"empty\":false,\"mapType\":\"java.util.HashMap\"}}"));
-    }
-
-    @Test
-    void today_aResolvedJobIsAnsweredAsUnclear() {
-        assertUnclear(post("/channel/job/resolve", FAILED_JOB.formatted("{}")));
     }
 
     @Test

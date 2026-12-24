@@ -134,6 +134,10 @@ public abstract class ChannelRecording {
         }
     }
 
+    protected static String quoted(String text) {
+        return text == null ? null : '"' + text + '"';
+    }
+
     protected static List<String> zeebeCalls() {
         return mockingDetails(ZEEBE.client()).getInvocations().stream().map(call -> call.getMethod().getName()).toList();
     }

@@ -3,6 +3,8 @@ package org.mifos.connector.channel.recording;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.grpc.Status;
+import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -106,19 +108,21 @@ class GsmaPathsTest extends ChannelRecording {
     // What looks like a mistake
 
     @ParameterizedTest
-    @ValueSource(strings = { "\"amount\":\"\"", "\"amount\":\"0\"", "\"amount\":\"abc\"",
+    @ValueSource(strings = { "\"amount\":\"\"", "\"amount\":\"0\"", "\"amount\":\"abc\"", "\"currency\":null",
             "\"debitParty\":[{\"key\":\"accountid\",\"value\":\"24450523\"}]" })
-    void today_aDepositThatATransferWouldRefuseStarts(String field) {
+    void today_aDepositStartsWithoutACheckOfAmountCurrencyAndParties(String field) {
         Answer answer = send(DEPOSIT, "greenbank", bodyWith(field));
 
         Start start = onlyStart();
         assertThat(answer).isEqualTo(pending(start.transactionId()));
-        assertThat(start.variables()).containsEntry("gsmaChannelRequest (text)", parse(bodyWith(field)));
+        Map<?, ?> request = (Map<?, ?>) parse(bodyWith(field));
+        request.values().removeIf(Objects::isNull);
+        assertThat(start.variables()).containsEntry("gsmaChannelRequest (text)", request);
     }
 
     @ParameterizedTest
     @ValueSource(strings = { "\"amount\":null", "\"currency\":null", "\"debitParty\":null", "\"creditParty\":null", "\"amount\":\"NaN\"" })
-    void today_aTransferWithoutAFieldIsAnsweredAsAFailureWithoutABody(String field) {
+    void today_aTransferThatFailsBeforeItsStartIsAnsweredWithoutABody(String field) {
         assertNotStarted(send(TRANSFER, "greenbank", bodyWith(field)), new Answer(500, null, ""));
     }
 
@@ -208,9 +212,5 @@ class GsmaPathsTest extends ChannelRecording {
     /** The field again at the end of the body, where it replaces the first one. */
     private static String bodyWith(String field) {
         return BODY.substring(0, BODY.length() - 1) + "," + field + "}";
-    }
-
-    private static String quoted(String text) {
-        return text == null ? null : '"' + text + '"';
     }
 }

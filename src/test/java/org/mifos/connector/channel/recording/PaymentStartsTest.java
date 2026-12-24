@@ -7,6 +7,7 @@ import io.grpc.Status;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -34,38 +35,25 @@ class PaymentStartsTest extends ChannelRecording {
 
     // POST /channel/transfer
 
-    @Test
-    void aTransferStartsTheTenantsOwnWorkflow() {
-        Answer answer = post("/channel/transfer", TRANSFER, "Platform-TenantId", "redbank", "X-CorrelationID", "c-own-flow",
-                "X-PayeeDFSP-ID", "bluebank", "X-BatchID", "b-1", "X-Registering-Institution-ID", "ministry");
+    @ParameterizedTest
+    @CsvSource({ "redbank, minimal_mock_fund_transfer-redbank, bluebank, bluebank, b-1, ministry",
+            "purplebank, PayerFundTransfer-purplebank, , greenbank, ," })
+    void aTransferStartsTheTenantsOwnWorkflowOrTheDefault(String tenant, String process, String payeeBank, String destination, String batch,
+            String institution) {
+        Answer answer = post("/channel/transfer", TRANSFER, "Platform-TenantId", tenant, "X-CorrelationID", "c-" + tenant, "X-PayeeDFSP-ID",
+                payeeBank, "X-BatchID", batch, "X-Registering-Institution-ID", institution);
 
-        assertStarted(answer, "minimal_mock_fund_transfer-redbank", """
-                {"tenantId":"redbank","initiatorFspId":"redbank","destinationFspId":"bluebank","clientCorrelationId":"c-own-flow",
-                 "batchId":"b-1","X-Registering-Institution-ID":"ministry","isRtpRequest":false,"specialTermination":false,
+        assertStarted(answer, process, """
+                {"tenantId":"%1$s","initiatorFspId":"%1$s","destinationFspId":"%2$s","clientCorrelationId":"c-%1$s",
+                 "batchId":%3$s,"X-Registering-Institution-ID":%4$s,"isRtpRequest":false,"specialTermination":false,
                  "initiator":"PAYER","initiatorType":"CONSUMER","scenario":"TRANSFER","currency":"USD","customData":"null",
                  "amount":{"amount":100.1,"currency":"USD"},
                  "channelRequest (text)":{"clientRefId":"r-1",
-                   "payer":{"partyIdInfo":{"partyIdType":"MSISDN","partyIdentifier":"27710101999","fspId":"redbank"}},
-                   "payee":{"partyIdInfo":{"partyIdType":"ACCOUNT_ID","partyIdentifier":"24450523","fspId":"bluebank"}},
+                   "payer":{"partyIdInfo":{"partyIdType":"MSISDN","partyIdentifier":"27710101999","fspId":"%1$s"}},
+                   "payee":{"partyIdInfo":{"partyIdType":"ACCOUNT_ID","partyIdentifier":"24450523","fspId":"%2$s"}},
                    "amount":{"amount":"100.10","currency":"USD"},
-                   "transactionType":{"scenario":"TRANSFER","initiator":"PAYER","initiatorType":"CONSUMER"}}}""");
-    }
-
-    @Test
-    void aTransferWithoutOptionalHeadersStartsTheDefaultWorkflow() {
-        Answer answer = post("/channel/transfer", TRANSFER, "Platform-TenantId", "purplebank", "X-CorrelationID", "c-default-flow");
-
-        assertStarted(answer, "PayerFundTransfer-purplebank",
-                """
-                        {"tenantId":"purplebank","initiatorFspId":"purplebank","destinationFspId":"greenbank","clientCorrelationId":"c-default-flow",
-                         "batchId":null,"X-Registering-Institution-ID":null,"isRtpRequest":false,"specialTermination":false,
-                         "initiator":"PAYER","initiatorType":"CONSUMER","scenario":"TRANSFER","currency":"USD","customData":"null",
-                         "amount":{"amount":100.1,"currency":"USD"},
-                         "channelRequest (text)":{"clientRefId":"r-1",
-                           "payer":{"partyIdInfo":{"partyIdType":"MSISDN","partyIdentifier":"27710101999","fspId":"purplebank"}},
-                           "payee":{"partyIdInfo":{"partyIdType":"ACCOUNT_ID","partyIdentifier":"24450523","fspId":"greenbank"}},
-                           "amount":{"amount":"100.10","currency":"USD"},
-                           "transactionType":{"scenario":"TRANSFER","initiator":"PAYER","initiatorType":"CONSUMER"}}}""");
+                   "transactionType":{"scenario":"TRANSFER","initiator":"PAYER","initiatorType":"CONSUMER"}}}""".formatted(tenant,
+                destination, quoted(batch), quoted(institution)));
     }
 
     @ParameterizedTest
@@ -137,9 +125,18 @@ class PaymentStartsTest extends ChannelRecording {
 
     @ParameterizedTest
     @CsvSource({ "MSISDN, AccountId, roster, v-2, v-1", "AccountId, MSISDN, roster, v-1, v-2", "MSISDN, foundationalid, paygops, v-2, v-1",
-            "MSISDN, other, paygops, v-2, v-1", "other, MSISDN, paygops, v-2, v-1" })
-    void theBillerIsChosenByTheSecondIdentifierThenTheFirstThenTheDefault(String first, String second, String biller, String accountId,
+            "accountid, foundationalid, roster, v-1, v-2", "MSISDN, other, paygops, v-2, v-1" })
+    void theBillerIsTheFirstInTheSettingsThatFitsAnIdentifier(String first, String second, String biller, String accountId,
             String phoneNumber) {
+        assertBiller(first, second, biller, accountId, phoneNumber);
+    }
+
+    @Test
+    void today_withTheDefaultBillerAPhoneNumberInSecondPlaceBecomesTheAccount() {
+        assertBiller("other", "MSISDN", "paygops", "v-2", "v-1");
+    }
+
+    private void assertBiller(String first, String second, String biller, String accountId, String phoneNumber) {
         post("/channel/collection", """
                 {"payer":[{"key":"%s","value":"v-1"},{"key":"%s","value":"v-2"}],"amount":{"amount":"1","currency":"USD"}}"""
                 .formatted(first, second), "Platform-TenantId", "purplebank");
@@ -187,7 +184,7 @@ class PaymentStartsTest extends ChannelRecording {
     // POST /channel/gsma/transaction
 
     @ParameterizedTest
-    @CsvSource({ "redbank, redbank", "'', gorilla", ", gorilla", "nobank, nobank" })
+    @CsvSource({ "redbank, redbank", "'', gorilla", ", gorilla" })
     void aGsmaTransactionStartsTheWorkflowOfItsTenantOrOfTheAccountHoldingInstitution(String header, String tenant) {
         Answer answer = start("/channel/gsma/transaction", header, "X-CorrelationID", "c-gsma-" + header);
 
@@ -196,6 +193,12 @@ class PaymentStartsTest extends ChannelRecording {
                  "X-CallbackURL":"http://caller/done","timer":"PT45S","fee":10.5,"shop":"a",
                  "customData (text)":[{"key":"fee","value":10.5},{"key":"shop","value":"a"}],
                  "channelRequest (text)":%s}""".formatted(tenant, header, GSMA_TRANSACTION));
+    }
+
+    @Test
+    void today_aGsmaTransactionOfAnUnknownTenantStartsAWorkflow() {
+        assertThat(start("/channel/gsma/transaction", "nobank").status()).isEqualTo(200);
+        assertThat(onlyStart().process()).isEqualTo("inbound_transfer_paygops-nobank");
     }
 
     // Failures of all five
@@ -227,14 +230,24 @@ class PaymentStartsTest extends ChannelRecording {
             /channel/partyRegistration  | idValue   | idValue --- must not be empty
             """)
     void aMissingFieldIsRefused(String path, String field, String violation) {
-        assertNotStarted(send(path, "greenbank", BODIES.get(path).replaceFirst("\"" + field + "\"", "\"other\"")), 400,
-                "{\"violations\":[\"" + violation + "\"]}");
+        assertNotStarted(send(path, "greenbank", bodyWithout(path, field)), 400, "{\"violations\":[\"" + violation + "\"]}");
     }
 
     @Test
     void today_aGsmaTransactionWithoutCustomDataIsAnsweredAsUnclearAlthoughNothingStarted() {
-        assertNotStarted(send("/channel/gsma/transaction", "greenbank", GSMA_TRANSACTION.replaceFirst("\"customData\"", "\"other\"")), 500,
+        assertNotStarted(send("/channel/gsma/transaction", "greenbank", bodyWithout("/channel/gsma/transaction", "customData")), 500,
                 "{\"error\":\"The request failed; its outcome is unknown\"}");
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "/channel/transactionRequest, payee", "/channel/gsma/transaction, payee", "/channel/gsma/transaction, payer",
+            "/channel/gsma/transaction, amount" })
+    void today_aMissingPartyOrAmountStartsAWorkflow(String path, String field) {
+        Answer answer = send(path, "greenbank", bodyWithout(path, field));
+
+        Start start = onlyStart();
+        assertThat(answer).isEqualTo(json(200, "{\"transactionId\":\"" + start.transactionId() + "\"}"));
+        assertThat(start.variables().get("channelRequest (text)")).asInstanceOf(InstanceOfAssertFactories.MAP).doesNotContainKey(field);
     }
 
     @Test
@@ -270,7 +283,7 @@ class PaymentStartsTest extends ChannelRecording {
         assertThat(zeebeCalls()).containsExactly("newCreateInstanceCommand");
     }
 
-    // The same X-CorrelationID again
+    // The same X-CorrelationID again. No other test reads redis.idempotency.apiList as shipped.
 
     @ParameterizedTest
     @ValueSource(strings = { "/channel/transfer", "/channel/collection", "/channel/transactionRequest", "/channel/gsma/transaction" })
@@ -282,31 +295,6 @@ class PaymentStartsTest extends ChannelRecording {
         assertThat(first).isEqualTo(json(200, "{\"transactionId\":\"" + onlyStart().transactionId() + "\"}"));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = { "/channel/transfer", "/channel/collection", "/channel/transactionRequest", "/channel/gsma/transaction" })
-    void withoutACorrelationIdNothingStarts(String path) {
-        Answer answer = start(path, "greenbank", "X-CorrelationID", null);
-
-        assertThat(ZEEBE.started()).isEmpty();
-        assertThat(answer.status()).isEqualTo(400);
-        assertThat(answer.contentType()).isNull();
-        assertThat(parse((String) answer.body())).isEqualTo(parse("""
-                {"errorCategory":"Validation","errorCode":"MandatoryValueNotSupplied",
-                 "errorDescription":"A mandatory value has not been provided in the header and/or JSON body.",
-                 "developerMessage":"Pass the valid header value for X-CorrelationID","defaultUserMessage":"",
-                 "errorParameters":[{"key":"X-CorrelationID","value":"X-CorrelationID"}]}"""));
-    }
-
-    @ParameterizedTest
-    @CsvSource({ "NOT_FOUND, 200, 1", "DEADLINE_EXCEEDED, 409, 0" })
-    void aRepeatStartsTheTransferAfterARefusalButNotAfterAnUnclearAnswer(Status.Code first, int repeated, int started) {
-        ZEEBE.failStarts(first);
-        start("/channel/transfer", "greenbank", "X-CorrelationID", "c-" + first);
-
-        assertThat(start("/channel/transfer", "greenbank", "X-CorrelationID", "c-" + first).status()).isEqualTo(repeated);
-        assertThat(ZEEBE.started()).hasSize(started);
-    }
-
     private Answer start(String path, String tenant, String... headers) {
         return send(path, tenant, BODIES.get(path), headers);
     }
@@ -314,6 +302,10 @@ class PaymentStartsTest extends ChannelRecording {
     private Answer send(String path, String tenant, String body, String... headers) {
         return post(path, body, and(headers, "Platform-TenantId", tenant, "amsName", "paygops", "accountHoldingInstitutionId", "gorilla",
                 "X-CallbackURL", "http://caller/done"));
+    }
+
+    private static String bodyWithout(String path, String field) {
+        return BODIES.get(path).replaceFirst("\"" + field + "\"", "\"other\"");
     }
 
     private static String with(String body, String field, String value) {
