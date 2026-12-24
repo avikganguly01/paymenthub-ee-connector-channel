@@ -20,6 +20,21 @@ class RefusedRequestTest extends ChannelRecording {
     }
 
     @Test
+    void aGsmaCustomDataEntryWithoutAKeyIsRefusedAgainOnARepeatAndNotLogged(CapturedOutput log) {
+        String body = """
+                {"customData":[{"value":"v"}],"payer":[{"partyIdType":"MSISDN","partyIdIdentifier":"27710101999"}]}""";
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            Answer answer = post("/channel/gsma/transaction", body, "X-CorrelationID", "c-no-key", "Platform-TenantId", "greenbank",
+                    "amsName", "paygops", "accountHoldingInstitutionId", "gorilla", "X-CallbackURL", "http://caller/done");
+
+            assertThat(answer).isEqualTo(json(400, "{\"violations\":[\"invalid request: InternalClientException\"]}"));
+        }
+        assertThat(ZEEBE.started()).isEmpty();
+        assertThat(log).doesNotContain("27710101999");
+    }
+
+    @Test
     void aViolationIsWordedInTheCallersLanguage() {
         Answer answer = post("/channel/transfer", "{\"payer\":{}}", "Platform-TenantId", "greenbank", "Accept-Language", "de");
 

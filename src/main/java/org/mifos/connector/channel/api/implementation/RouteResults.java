@@ -2,6 +2,7 @@ package org.mifos.connector.channel.api.implementation;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.camunda.zeebe.client.api.command.ClientStatusException;
+import io.camunda.zeebe.client.api.command.InternalClientException;
 import io.grpc.Status;
 import jakarta.validation.ConstraintViolationException;
 import java.util.List;
@@ -85,7 +86,9 @@ public final class RouteResults {
             return violations(invalid.getConstraintViolations().stream()
                     .map(violation -> violation.getPropertyPath() + " --- " + violation.getMessage()).toList());
         }
-        if (failure instanceof JsonProcessingException || failure instanceof NumberFormatException || failure instanceof JSONException) {
+        // the last: the Zeebe client can't write the variables as JSON, so it sends nothing
+        if (failure instanceof JsonProcessingException || failure instanceof NumberFormatException || failure instanceof JSONException
+                || (failure instanceof InternalClientException && failure.getCause() instanceof JsonProcessingException)) {
             return violations(List.of("invalid request: " + failure.getClass().getSimpleName()));
         }
         if (failure instanceof UnknownTenantException unknown) {
