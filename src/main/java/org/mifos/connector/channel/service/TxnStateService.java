@@ -2,7 +2,6 @@ package org.mifos.connector.channel.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONObject;
 import org.mifos.connector.channel.config.Client;
 import org.mifos.connector.channel.config.ClientProperties;
@@ -69,9 +68,6 @@ public class TxnStateService {
 
     // the token is required and then not used: ops-app is sent the configured header
     private void requireToken(String tenant, Client client) {
-        // for the whole process, and without effect on the token call below, whose client checks host names. Task 7
-        // removes it.
-        HttpsURLConnection.setDefaultHostnameVerifier((host, session) -> true);
         String url = UriComponentsBuilder.fromUriString(authorization.host() + "/oauth/token").queryParam("username", client.getClientId())
                 .queryParam("password", client.getClientSecret()).queryParam("grant_type", "password").toUriString();
         // toUriString() encodes and uri(String) encodes again, as before
