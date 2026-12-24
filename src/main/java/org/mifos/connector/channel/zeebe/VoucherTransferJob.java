@@ -10,13 +10,13 @@ import io.camunda.zeebe.client.api.worker.JobClient;
 import io.camunda.zeebe.client.api.worker.JobHandler;
 import java.util.Map;
 import java.util.UUID;
-import org.mifos.connector.channel.api.implementation.RouteResults;
+import org.mifos.connector.channel.api.implementation.ApiErrors;
 import org.mifos.connector.channel.gsma_api.GsmaP2PResponseDto;
 import org.mifos.connector.channel.interceptor.IdInterceptor;
 import org.mifos.connector.channel.interceptor.IdInterceptor.Claim;
 import org.mifos.connector.channel.service.TransferService;
 import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
-import org.mifos.connector.exceptionmapper.RouteFailedException;
+import org.mifos.connector.exceptionmapper.ApiErrorException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -117,9 +117,9 @@ final class VoucherTransferJob implements JobHandler {
                 VoucherTransfer.payeeBank(variables), requestBody);
         GsmaP2PResponseDto response;
         try {
-            response = RouteResults.started(() -> transfers.start(transfer));
-        } catch (RouteFailedException failed) {
-            // RouteResults: a 4xx means nothing was started, a 5xx that the outcome is unknown
+            response = ApiErrors.started(() -> transfers.start(transfer));
+        } catch (ApiErrorException failed) {
+            // ApiErrors: a 4xx means nothing was started, a 5xx that the outcome is unknown
             if (failed.status() < 500) {
                 // the job completes first, then the claim is released: if the completion fails, the claim is kept, so
                 // a run of the job that is activated again can't start a transfer while this one reports none started
@@ -137,7 +137,7 @@ final class VoucherTransferJob implements JobHandler {
     }
 
     /** The reason given for a transfer the payer's bank refused: the status and the body of the answer. */
-    static String transferRefusal(RouteFailedException refused) {
+    static String transferRefusal(ApiErrorException refused) {
         return "The payer's bank refused the voucher transfer (HTTP " + refused.status() + "): " + refused.body();
     }
 

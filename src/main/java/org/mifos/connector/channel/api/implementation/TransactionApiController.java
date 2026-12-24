@@ -19,7 +19,7 @@ public class TransactionApiController implements TransactionApi {
 
     @Override
     public GsmaP2PResponseDto transaction(String tenant, String correlationId, TransactionChannelRequestDTO requestBody) {
-        return RouteResults.started(() -> transactionRequests.start(tenant, correlationId, requestBody));
+        return ApiErrors.started(() -> transactionRequests.start(tenant, correlationId, requestBody));
     }
 
     // never reached Zeebe; its answer is kept

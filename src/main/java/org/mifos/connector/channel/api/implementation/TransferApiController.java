@@ -28,12 +28,12 @@ public class TransferApiController implements TransferApi {
             String payeeDfspId, TransactionChannelRequestDTO requestBody) throws JsonProcessingException {
         logger.info("Client correlation id: " + correlationId);
         logger.info("Batch id: " + batchId);
-        return RouteResults.started(() -> transfers.start(
+        return ApiErrors.started(() -> transfers.start(
                 new TransferService.TransferRequest(tenant, batchId, correlationId, registeringInstitutionId, payeeDfspId, requestBody)));
     }
 
     @Override
     public TransactionStatusResponseDTO transferId(String transactionId, String tenant) {
-        return RouteResults.attempt(() -> statuses.byTransactionId(tenant, transactionId));
+        return ApiErrors.attempt(() -> statuses.byTransactionId(tenant, transactionId));
     }
 }

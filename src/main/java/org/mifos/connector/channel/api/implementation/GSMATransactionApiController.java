@@ -16,7 +16,6 @@ public class GSMATransactionApiController implements GSMATransactionApi {
     @Override
     public GsmaP2PResponseDto gsmatransaction(GsmaTransfer requestBody, String correlationId, String amsName, String accountHoldId,
             String callbackURL, String tenantId) {
-        return RouteResults
-                .started(() -> gsmaTransactions.start(requestBody, correlationId, amsName, accountHoldId, callbackURL, tenantId));
+        return ApiErrors.started(() -> gsmaTransactions.start(requestBody, correlationId, amsName, accountHoldId, callbackURL, tenantId));
     }
 }

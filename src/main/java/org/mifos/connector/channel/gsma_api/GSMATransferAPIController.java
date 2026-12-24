@@ -2,7 +2,7 @@ package org.mifos.connector.channel.gsma_api;
 
 import io.camunda.zeebe.client.api.command.ClientStatusException;
 import io.grpc.Status;
-import org.mifos.connector.channel.api.implementation.RouteResults;
+import org.mifos.connector.channel.api.implementation.ApiErrors;
 import org.mifos.connector.channel.service.GsmaPaymentService;
 import org.mifos.connector.common.channel.dto.PhErrorDTO;
 import org.mifos.connector.common.gsma.dto.GSMATransaction;
@@ -34,7 +34,7 @@ public class GSMATransferAPIController implements GSMATransferAPI {
             return new ResponseEntity<>(response, HttpStatus.OK);
         } catch (ClientStatusException zeebe) {
             // NOT_FOUND keeps its answer, GlobalExceptionMapper's 412
-            throw zeebe.getStatusCode() == Status.Code.NOT_FOUND ? zeebe : RouteResults.zeebeFailure(zeebe);
+            throw zeebe.getStatusCode() == Status.Code.NOT_FOUND ? zeebe : ApiErrors.zeebeFailure(zeebe);
         } catch (Exception failure) {
             // not the message: it can quote the request
             LOGGER.error("GSMA transfer failed: tenant {}, correlation ID {}, batch {}: {}", tenant, correlationId, batchId,

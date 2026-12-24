@@ -8,7 +8,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
 import org.mifos.connector.common.mojaloop.type.IdentifierType;
-import org.mifos.connector.exceptionmapper.RouteFailedException;
+import org.mifos.connector.exceptionmapper.ApiErrorException;
 
 /** PHEE-578: the transfer that pays a redeemed voucher (call-transfer-API). */
 class VoucherTransferTest {
@@ -68,7 +68,7 @@ class VoucherTransferTest {
 
     @Test
     void aRefusedTransferSaysWhy() {
-        String reason = VoucherTransferJob.transferRefusal(new RouteFailedException(400, "{\"error\":\"Unknown tenant\"}"));
+        String reason = VoucherTransferJob.transferRefusal(new ApiErrorException(400, "{\"error\":\"Unknown tenant\"}"));
         assertThat(reason).isEqualTo("The payer's bank refused the voucher transfer (HTTP 400): {\"error\":\"Unknown tenant\"}");
     }
 

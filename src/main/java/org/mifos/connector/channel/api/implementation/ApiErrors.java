@@ -12,7 +12,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.mifos.connector.channel.camel.UnknownTenantException;
 import org.mifos.connector.channel.gsma_api.GsmaP2PResponseDto;
-import org.mifos.connector.exceptionmapper.RouteFailedException;
+import org.mifos.connector.exceptionmapper.ApiErrorException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,14 +30,14 @@ import org.slf4j.LoggerFactory;
  * pending on a 5xx, so a 4xx must never be answered when the workflow might have started.
  * </p>
  */
-public final class RouteResults {
+public final class ApiErrors {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(RouteResults.class);
+    private static final Logger LOGGER = LoggerFactory.getLogger(ApiErrors.class);
 
-    private RouteResults() {}
+    private ApiErrors() {}
 
     /**
-     * The started transaction's ID, or a {@link RouteFailedException} for the API to answer with:
+     * The started transaction's ID, or a {@link ApiErrorException} for the API to answer with:
      * <ul>
      * <li>invalid input, which every service finds before it starts anything: 400 with the violations;</li>
      * <li>an unknown tenant: 400;</li>
@@ -49,7 +49,7 @@ public final class RouteResults {
         GsmaP2PResponseDto response = new GsmaP2PResponseDto();
         response.transactionId = attempt(start);
         if (response.transactionId == null || response.transactionId.isBlank()) {
-            throw new RouteFailedException(500, error("The request started no transaction"));
+            throw new ApiErrorException(500, error("The request started no transaction"));
         }
         return response;
     }
@@ -59,7 +59,7 @@ public final class RouteResults {
         attempt(start);
     }
 
-    /** What the call returns, or a {@link RouteFailedException} as {@link #started} throws it. */
+    /** What the call returns, or a {@link ApiErrorException} as {@link #started} throws it. */
     static <T> T attempt(Callable<T> start) {
         try {
             return start.call();
@@ -68,11 +68,11 @@ public final class RouteResults {
         }
     }
 
-    /** Throws a {@link RouteFailedException} if the route failed. */
+    /** Throws a {@link ApiErrorException} if the route failed. */
     static void failIfRouteFailed(Exchange exchange) {
         Integer status = exchange.getIn().getHeader(Exchange.HTTP_RESPONSE_CODE, Integer.class);
         if (status != null && status >= 400) {
-            throw new RouteFailedException(status, exchange.getIn().getBody(String.class));
+            throw new ApiErrorException(status, exchange.getIn().getBody(String.class));
         }
         Exception failure = exchange.getException() != null ? exchange.getException()
                 : exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Exception.class);
@@ -82,7 +82,7 @@ public final class RouteResults {
     }
 
     // a route's own handlers have answered invalid input before this sees it: these branches are for the services
-    private static RouteFailedException failed(Exception failure) {
+    private static ApiErrorException failed(Exception failure) {
         if (failure instanceof ConstraintViolationException invalid) {
             return violations(invalid.getConstraintViolations().stream()
                     .map(violation -> violation.getPropertyPath() + " --- " + violation.getMessage()).toList());
@@ -94,17 +94,17 @@ public final class RouteResults {
         }
         if (failure instanceof UnknownTenantException unknown) {
             LOGGER.info("Request for unknown tenant {}", unknown.tenantId());
-            return new RouteFailedException(400, error(unknown.getMessage()));
+            return new ApiErrorException(400, error(unknown.getMessage()));
         }
         if (failure instanceof ClientStatusException zeebe) {
             return zeebeFailure(zeebe);
         }
         LOGGER.error("Request failed", failure);
-        return new RouteFailedException(500, error("The request failed; its outcome is unknown"));
+        return new ApiErrorException(500, error("The request failed; its outcome is unknown"));
     }
 
-    private static RouteFailedException violations(List<String> violations) {
-        return new RouteFailedException(400, new JSONObject().put("violations", violations).toString());
+    private static ApiErrorException violations(List<String> violations) {
+        return new ApiErrorException(400, new JSONObject().put("violations", violations).toString());
     }
 
     /**
@@ -113,14 +113,14 @@ public final class RouteResults {
      * an instance behind (DEADLINE_EXCEEDED: the broker may have created it before the client gave up) and is 5xx,
      * outcome unknown. Before, every code was answered 412, so a timed-out transfer looked rejected and was retried.
      */
-    public static RouteFailedException zeebeFailure(ClientStatusException failure) {
+    public static ApiErrorException zeebeFailure(ClientStatusException failure) {
         Status.Code code = failure.getStatusCode();
         LOGGER.warn("Zeebe answered {} to a payment request", code);
         return switch (code) {
-            case NOT_FOUND -> new RouteFailedException(412, error("The payment workflow isn't deployed"));
-            case INVALID_ARGUMENT -> new RouteFailedException(400, error("Zeebe refused the request"));
-            case RESOURCE_EXHAUSTED, UNAVAILABLE -> new RouteFailedException(503, error("Zeebe is unavailable; the outcome is unknown"));
-            default -> new RouteFailedException(504, error("Zeebe didn't answer in time; the outcome is unknown"));
+            case NOT_FOUND -> new ApiErrorException(412, error("The payment workflow isn't deployed"));
+            case INVALID_ARGUMENT -> new ApiErrorException(400, error("Zeebe refused the request"));
+            case RESOURCE_EXHAUSTED, UNAVAILABLE -> new ApiErrorException(503, error("Zeebe is unavailable; the outcome is unknown"));
+            default -> new ApiErrorException(504, error("Zeebe didn't answer in time; the outcome is unknown"));
         };
     }
 

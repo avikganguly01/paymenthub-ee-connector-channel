@@ -44,8 +44,8 @@ public class GlobalExceptionMapper {
     }
 
     /** A payment route's own failure: its status and body (PHEE-509). */
-    @ExceptionHandler(RouteFailedException.class)
-    public ResponseEntity<String> handleRouteFailed(RouteFailedException ex) {
+    @ExceptionHandler(ApiErrorException.class)
+    public ResponseEntity<String> handleApiError(ApiErrorException ex) {
         String body = ex.body() == null ? "" : ex.body();
         MediaType type = body.startsWith("{") || body.startsWith("[") ? MediaType.APPLICATION_JSON : MediaType.TEXT_PLAIN;
         return ResponseEntity.status(ex.status()).contentType(type).body(body);

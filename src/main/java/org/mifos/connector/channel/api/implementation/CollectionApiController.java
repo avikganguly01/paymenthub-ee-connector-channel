@@ -22,7 +22,7 @@ public class CollectionApiController implements CollectionApi {
     public GsmaP2PResponseDto collection(String tenant, String correlationId, String paymentScheme, CollectionRequestDTO requestBody)
             throws JsonProcessingException {
         String body = objectMapper.writeValueAsString(requestBody);
-        return RouteResults.started(() -> collections.start(tenant, correlationId, paymentScheme, body));
+        return ApiErrors.started(() -> collections.start(tenant, correlationId, paymentScheme, body));
     }
 
 }
