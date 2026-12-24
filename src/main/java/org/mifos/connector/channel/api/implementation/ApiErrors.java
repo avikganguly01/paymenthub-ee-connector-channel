@@ -36,7 +36,7 @@ public final class ApiErrors {
     private ApiErrors() {}
 
     /**
-     * The started transaction's ID, or a {@link ApiErrorException} for the API to answer with:
+     * The started transaction's ID, or an {@link ApiErrorException} for the API to answer with:
      * <ul>
      * <li>invalid input, which every service finds before it starts anything: 400 with the violations;</li>
      * <li>an unknown tenant: 400;</li>
@@ -58,7 +58,7 @@ public final class ApiErrors {
         attempt(start);
     }
 
-    /** What the call returns, or a {@link ApiErrorException} as {@link #started} throws it. */
+    /** What the call returns, or an {@link ApiErrorException} as {@link #started} throws it. */
     static <T> T attempt(Callable<T> start) {
         try {
             return start.call();

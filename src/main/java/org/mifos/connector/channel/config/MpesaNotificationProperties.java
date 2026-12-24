@@ -10,7 +10,7 @@ import org.springframework.validation.annotation.Validated;
  *
  * <p>
  * Neither group has a default. These two flags decide whether a payment result is announced at all, and they are read
- * into the workflow in {@code ChannelRouteBuilder}, so a group that quietly went missing would turn notifications off
+ * into the workflow in {@code CollectionService}, so a group that quietly went missing would turn notifications off
  * without anyone noticing. The deployment sets both, so a missing one means something went wrong and startup should say
  * so.
  * </p>

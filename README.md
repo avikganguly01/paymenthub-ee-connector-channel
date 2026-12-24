@@ -34,12 +34,12 @@ The job workers follow core's [How a step fails](https://github.com/avikganguly0
 
 ## Operator calls
 
-| Call | In channel | Served by |
-|---|---|---|
-| `POST /channel/job/resolve` | works, but answers 500 all the same | channel, and zeebe-ops |
-| `POST /channel/transaction/{transactionId}/resolve` | does nothing | zeebe-ops |
-| `POST /channel/workflow/resolve` | does nothing | zeebe-ops |
-| `POST /channel/workflow/{workflowInstanceKey}/cancel` | does nothing | zeebe-ops |
+| Call | What channel does | What it answers | Served by |
+|---|---|---|---|
+| `POST /channel/job/resolve` | resolves the incident | 500, also when it worked | channel, and zeebe-ops |
+| `POST /channel/transaction/{transactionId}/resolve` | nothing | 500 | zeebe-ops |
+| `POST /channel/workflow/resolve` | nothing | 200 with an empty body | zeebe-ops |
+| `POST /channel/workflow/{workflowInstanceKey}/cancel` | nothing | 200 with a `violations` body | zeebe-ops |
 
 zeebe-ops is in `paymenthub-ee-data-pipeline`.
 
