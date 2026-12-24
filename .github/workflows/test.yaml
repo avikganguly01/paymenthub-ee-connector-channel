@@ -18,7 +18,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: avikganguly01/paymenthub-ee-core
-          ref: lite
+          ref: camel-local
           path: core
       # core/ goes away again because the format check below would look into it.
       - name: Publish core to the local Maven repository
