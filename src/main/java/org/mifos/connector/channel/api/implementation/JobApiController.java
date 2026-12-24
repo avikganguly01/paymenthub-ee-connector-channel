@@ -1,24 +1,24 @@
 package org.mifos.connector.channel.api.implementation;
 
-import org.apache.camel.Exchange;
-import org.apache.camel.ProducerTemplate;
 import org.mifos.connector.channel.api.definition.JobApi;
-import org.mifos.connector.channel.utils.Headers;
-import org.mifos.connector.channel.utils.SpringWrapperUtil;
+import org.mifos.connector.channel.service.OperatorService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class JobApiController implements JobApi {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(JobApiController.class);
+
     @Autowired
-    private ProducerTemplate producerTemplate;
+    private OperatorService operators;
 
     @Override
-    public Object job(String requestBody) {
-        Headers headers = new Headers.HeaderBuilder().build();
-        Exchange exchange = SpringWrapperUtil.getDefaultWrappedExchange(producerTemplate.getCamelContext(), headers, requestBody);
-        producerTemplate.send("direct:post-job-resolve", exchange);
-        return exchange.getIn().getBody(null);
+    public void job(String requestBody) {
+        operators.resolveJob(requestBody);
+        LOGGER.info("The commands to resolve the job were sent; the answer is 500 all the same");
+        throw new IllegalStateException("This endpoint always answers 500");
     }
 }

@@ -59,7 +59,8 @@ public final class RouteResults {
         attempt(start);
     }
 
-    private static <T> T attempt(Callable<T> start) {
+    /** What the call returns, or a {@link RouteFailedException} as {@link #started} throws it. */
+    static <T> T attempt(Callable<T> start) {
         try {
             return start.call();
         } catch (Exception failure) {
@@ -98,7 +99,7 @@ public final class RouteResults {
         if (failure instanceof ClientStatusException zeebe) {
             return zeebeFailure(zeebe);
         }
-        LOGGER.error("Payment request failed", failure);
+        LOGGER.error("Request failed", failure);
         return new RouteFailedException(500, error("The request failed; its outcome is unknown"));
     }
 

@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import io.swagger.v3.oas.annotations.info.Info;
 import org.mifos.connector.channel.config.ChannelRedisProperties;
 import org.mifos.connector.channel.interceptor.config.RedisRouteConfig;
+import org.mifos.connector.common.webclient.RestClients;
 import org.mifos.connector.gsmastub.api.ApiOriginFilter;
 import org.mifos.connector.gsmastub.configuration.CustomInstantDeserializer;
 import org.mifos.connector.gsmastub.configuration.LocalDateConverter;
@@ -18,7 +19,6 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
-import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,7 +27,9 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.serializer.GenericToStringSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 import org.springframework.format.FormatterRegistry;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.threeten.bp.Instant;
 import org.threeten.bp.LocalDate;
@@ -64,9 +66,12 @@ public class ChannelConnectorApplication {
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     }
 
+    /** For every HTTP call. An error answer is thrown without its body, because exceptions end up in the log. */
     @Bean
-    public RestTemplate restTemplate(RestTemplateBuilder builder) {
-        return builder.build();
+    public RestClient restClient() {
+        return RestClients.builder().defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {
+            throw new RestClientException("HTTP " + response.getStatusCode().value() + " from " + request.getURI().getPath());
+        }).build();
     }
 
     @Configuration

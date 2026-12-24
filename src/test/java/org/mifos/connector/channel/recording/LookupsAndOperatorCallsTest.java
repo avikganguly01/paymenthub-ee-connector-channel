@@ -319,14 +319,6 @@ class LookupsAndOperatorCallsTest extends ChannelRecording {
     }
 
     @Test
-    void today_aNestedVariableOfAResolvedJobIsLost() {
-        List<Object> steps = stepsOfCommands();
-        post("/channel/job/resolve", FAILED_JOB.formatted("{\"a\":{\"b\":1}}"));
-
-        assertThat(steps.get(3)).isEqualTo(parse("{\"a\":{\"empty\":false,\"mapType\":\"java.util.HashMap\"}}"));
-    }
-
-    @Test
     void aJobThatIsNotNamedIsNotResolved() {
         assertUnclear(post("/channel/job/resolve", "{}"));
         assertThat(zeebeCalls()).isEmpty();

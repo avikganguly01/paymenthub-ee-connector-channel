@@ -7,8 +7,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 public interface WorkflowApi {
 
     @PostMapping("/channel/workflow/resolve")
-    Object workflow(@RequestBody String requestBody);
+    String workflow(@RequestBody String requestBody);
 
     @PostMapping("/channel/workflow/{workflowInstanceKey}/cancel")
-    Object workflowKey(@PathVariable String workflowInstanceKey);
+    String workflowKey(@PathVariable String workflowInstanceKey);
 }

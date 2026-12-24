@@ -24,6 +24,10 @@ This is the front door of Payment Hub. Other connectors (AMS, mojaloop, mpesa, a
 - Gradle build
 - Depends on `paymenthub-ee-bom` for versions and `paymenthub-ee-core` for shared connector code
 
+## Outgoing calls
+
+The HTTP calls for lookups and biller validation ignore `http.proxyHost` and `javax.net.ssl.keyStore`. They wait 5 seconds to connect and 30 seconds for an answer, and are not sent again or redirected.
+
 ## Branches
 - `dev` is the active development branch — all PRs should target `dev`.
 - `main` holds released versions.

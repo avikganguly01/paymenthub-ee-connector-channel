@@ -103,7 +103,7 @@ dependencies {
     annotationProcessor 'org.projectlombok:lombok'
     checkstyle 'com.puppycrawl.tools:checkstyle:10.9.3'
     checkstyle 'com.github.sevntu-checkstyle:sevntu-checks:1.44.1'
-    implementation 'org.springframework.boot:spring-boot-starter-webflux'
+    implementation 'org.apache.httpcomponents.client5:httpclient5'
 }
 
 configure(this) {
