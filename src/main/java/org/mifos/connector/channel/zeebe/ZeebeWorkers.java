@@ -27,6 +27,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.mifos.connector.channel.config.ZeebeProperties;
 import org.mifos.connector.channel.interceptor.IdInterceptor;
+import org.mifos.connector.channel.service.TransferService;
 import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,6 +49,9 @@ public class ZeebeWorkers {
     private CamelContext camelContext;
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private TransferService transfers;
 
     private final int workerMaxJobs;
 
@@ -119,9 +123,8 @@ public class ZeebeWorkers {
     }
 
     private void callTransferRoute() {
-        zeebeClient.newWorker().jobType(VoucherTransferJob.JOB_TYPE)
-                .handler(new VoucherTransferJob(producerTemplate, objectMapper, idempotency)).name(VoucherTransferJob.JOB_TYPE)
-                .maxJobsActive(workerMaxJobs).open();
+        zeebeClient.newWorker().jobType(VoucherTransferJob.JOB_TYPE).handler(new VoucherTransferJob(transfers, objectMapper, idempotency))
+                .name(VoucherTransferJob.JOB_TYPE).maxJobsActive(workerMaxJobs).open();
     }
 
     private void workerSendSuccessToChannel() {

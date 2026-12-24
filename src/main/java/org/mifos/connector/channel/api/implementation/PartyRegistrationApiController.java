@@ -1,12 +1,7 @@
 package org.mifos.connector.channel.api.implementation;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.apache.camel.Exchange;
-import org.apache.camel.ProducerTemplate;
 import org.mifos.connector.channel.api.definition.PartyRegistrationApi;
-import org.mifos.connector.channel.utils.Headers;
-import org.mifos.connector.channel.utils.SpringWrapperUtil;
+import org.mifos.connector.channel.service.PartyRegistrationService;
 import org.mifos.connector.common.channel.dto.RegisterAliasRequestDTO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.RestController;
@@ -15,19 +10,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class PartyRegistrationApiController implements PartyRegistrationApi {
 
     @Autowired
-    private ProducerTemplate producerTemplate;
-
-    @Autowired
-    ObjectMapper objectMapper;
+    private PartyRegistrationService partyRegistrations;
 
     @Override
-    public void partyRegistration(String tenant, RegisterAliasRequestDTO requestBody) throws JsonProcessingException {
-        Headers headers = new Headers.HeaderBuilder().addHeader("Platform-TenantId", tenant).build();
-        Exchange exchange = SpringWrapperUtil.getDefaultWrappedExchange(producerTemplate.getCamelContext(), headers,
-                objectMapper.writeValueAsString(requestBody));
-        producerTemplate.send("direct:post-party-registration", exchange);
-        // it answered 200 when its route failed (PHEE-509)
-        RouteResults.failIfRouteFailed(exchange);
-
+    public void partyRegistration(String tenant, RegisterAliasRequestDTO requestBody) {
+        RouteResults.run(() -> {
+            partyRegistrations.start(tenant, requestBody);
+            return null;
+        });
     }
 }

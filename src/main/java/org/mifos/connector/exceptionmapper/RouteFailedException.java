@@ -1,7 +1,7 @@
 package org.mifos.connector.exceptionmapper;
 
 /**
- * A Camel route behind an API endpoint failed: the endpoint answers with this status and body instead of a 200.
+ * A payment start or a Camel route behind an API endpoint failed: the endpoint answers with this status and body.
  */
 public class RouteFailedException extends RuntimeException {
 

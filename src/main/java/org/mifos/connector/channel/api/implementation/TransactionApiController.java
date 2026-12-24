@@ -1,13 +1,11 @@
 package org.mifos.connector.channel.api.implementation;
 
-import static org.mifos.connector.channel.camel.config.CamelProperties.CLIENTCORRELATIONID;
-
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.camel.Exchange;
 import org.apache.camel.ProducerTemplate;
 import org.mifos.connector.channel.api.definition.TransactionApi;
 import org.mifos.connector.channel.gsma_api.GsmaP2PResponseDto;
+import org.mifos.connector.channel.service.TransactionRequestService;
 import org.mifos.connector.channel.utils.Headers;
 import org.mifos.connector.channel.utils.SpringWrapperUtil;
 import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
@@ -18,19 +16,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class TransactionApiController implements TransactionApi {
 
     @Autowired
-    ObjectMapper objectMapper;
+    private TransactionRequestService transactionRequests;
     @Autowired
     private ProducerTemplate producerTemplate;
 
     @Override
-    public GsmaP2PResponseDto transaction(String tenant, String correlationId, TransactionChannelRequestDTO requestBody)
-            throws JsonProcessingException {
-        Headers headers = new Headers.HeaderBuilder().addHeader("Platform-TenantId", tenant).addHeader(CLIENTCORRELATIONID, correlationId)
-                .build();
-        Exchange exchange = SpringWrapperUtil.getDefaultWrappedExchange(producerTemplate.getCamelContext(), headers,
-                objectMapper.writeValueAsString(requestBody));
-        producerTemplate.send("direct:post-transaction-request", exchange);
-        return RouteResults.transactionStarted(exchange, objectMapper);
+    public GsmaP2PResponseDto transaction(String tenant, String correlationId, TransactionChannelRequestDTO requestBody) {
+        return RouteResults.started(() -> transactionRequests.start(tenant, correlationId, requestBody));
     }
 
     @Override

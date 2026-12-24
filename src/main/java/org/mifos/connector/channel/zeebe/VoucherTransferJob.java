@@ -2,7 +2,6 @@ package org.mifos.connector.channel.zeebe;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.mifos.connector.channel.camel.config.CamelProperties.CLIENTCORRELATIONID;
-import static org.mifos.connector.channel.camel.config.CamelProperties.PAYEE_DFSP_ID;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -11,14 +10,12 @@ import io.camunda.zeebe.client.api.worker.JobClient;
 import io.camunda.zeebe.client.api.worker.JobHandler;
 import java.util.Map;
 import java.util.UUID;
-import org.apache.camel.Exchange;
-import org.apache.camel.ProducerTemplate;
 import org.mifos.connector.channel.api.implementation.RouteResults;
 import org.mifos.connector.channel.gsma_api.GsmaP2PResponseDto;
 import org.mifos.connector.channel.interceptor.IdInterceptor;
 import org.mifos.connector.channel.interceptor.IdInterceptor.Claim;
-import org.mifos.connector.channel.utils.Headers;
-import org.mifos.connector.channel.utils.SpringWrapperUtil;
+import org.mifos.connector.channel.service.TransferService;
+import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
 import org.mifos.connector.exceptionmapper.RouteFailedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,7 +33,7 @@ import org.slf4j.LoggerFactory;
  * <li>nothing was started (the workflow's variables can't make a transfer, or the payer's bank answered a 4xx): the job
  * completes with {@value #TRANSFER_STARTED} false and {@value #TRANSFER_FAILURE_REASON}, for the workflow to tell the
  * voucher's owner;</li>
- * <li>the outcome is unknown (a 5xx, or the route failed): the job fails to an incident. Retrying it is safe.</li>
+ * <li>the outcome is unknown (a 5xx): the job fails to an incident. Retrying it is safe.</li>
  * </ul>
  *
  * <p>
@@ -60,12 +57,12 @@ final class VoucherTransferJob implements JobHandler {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(VoucherTransferJob.class);
 
-    private final ProducerTemplate producerTemplate;
+    private final TransferService transfers;
     private final ObjectMapper objectMapper;
     private final IdInterceptor idempotency;
 
-    VoucherTransferJob(ProducerTemplate producerTemplate, ObjectMapper objectMapper, IdInterceptor idempotency) {
-        this.producerTemplate = producerTemplate;
+    VoucherTransferJob(TransferService transfers, ObjectMapper objectMapper, IdInterceptor idempotency) {
+        this.transfers = transfers;
         this.objectMapper = objectMapper;
         this.idempotency = idempotency;
     }
@@ -81,11 +78,11 @@ final class VoucherTransferJob implements JobHandler {
         Map<String, Object> variables = job.getVariablesAsMap();
         String correlationId = correlationId(job.getProcessInstanceKey());
         String payerTenant;
-        String requestBody;
+        TransactionChannelRequestDTO requestBody;
         try {
             payerTenant = VoucherTransfer.payerTenant(variables);
-            requestBody = objectMapper.writeValueAsString(VoucherTransfer.request(variables));
-        } catch (IllegalStateException | JsonProcessingException unusable) {
+            requestBody = VoucherTransfer.request(variables);
+        } catch (IllegalStateException unusable) {
             notStarted(client, job, unusable.getMessage());
             return;
         }
@@ -116,14 +113,11 @@ final class VoucherTransferJob implements JobHandler {
             return;
         }
 
-        Headers headers = new Headers.HeaderBuilder().addHeader("Platform-TenantId", payerTenant)
-                .addHeader(PAYEE_DFSP_ID, VoucherTransfer.payeeBank(variables)).addHeader(CLIENTCORRELATIONID, correlationId).build();
-        Exchange exchange = SpringWrapperUtil.getDefaultWrappedExchange(producerTemplate.getCamelContext(), headers, requestBody);
-        producerTemplate.send("direct:post-transfer", exchange);
-
+        TransferService.TransferRequest transfer = new TransferService.TransferRequest(payerTenant, null, correlationId, null,
+                VoucherTransfer.payeeBank(variables), requestBody);
         GsmaP2PResponseDto response;
         try {
-            response = RouteResults.transactionStarted(exchange, objectMapper);
+            response = RouteResults.started(() -> transfers.start(transfer));
         } catch (RouteFailedException failed) {
             // RouteResults: a 4xx means nothing was started, a 5xx that the outcome is unknown
             if (failed.status() < 500) {
@@ -137,16 +131,12 @@ final class VoucherTransferJob implements JobHandler {
                         "the payer's bank answered HTTP " + failed.status() + ": " + failed.body());
             }
             return;
-        } catch (JsonProcessingException | RuntimeException unreadable) {
-            settle(claim, 500, "", unreadable);
-            outcomeUnknown(client, job, correlationId, guarded, "its answer couldn't be read: " + unreadable.getMessage());
-            return;
         }
         settle(claim, 200, objectMapper.writeValueAsString(response), null);
         started(client, job, correlationId);
     }
 
-    /** The reason given for a transfer the payer's bank refused: the status and the route's answer. */
+    /** The reason given for a transfer the payer's bank refused: the status and the body of the answer. */
     static String transferRefusal(RouteFailedException refused) {
         return "The payer's bank refused the voucher transfer (HTTP " + refused.status() + "): " + refused.body();
     }

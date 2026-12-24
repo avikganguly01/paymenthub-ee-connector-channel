@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -19,78 +20,46 @@ import io.camunda.zeebe.client.api.command.FailJobCommandStep1;
 import io.camunda.zeebe.client.api.command.FailJobCommandStep1.FailJobCommandStep2;
 import io.camunda.zeebe.client.api.response.ActivatedJob;
 import io.camunda.zeebe.client.api.worker.JobClient;
+import io.grpc.Status;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
-import org.apache.camel.CamelContext;
-import org.apache.camel.Exchange;
-import org.apache.camel.builder.RouteBuilder;
-import org.apache.camel.impl.DefaultCamelContext;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mifos.connector.channel.config.ChannelRedisProperties;
 import org.mifos.connector.channel.interceptor.IdInterceptor;
 import org.mifos.connector.channel.interceptor.RedisIdempotencyStore;
 import org.mifos.connector.channel.interceptor.RedisStandIn;
+import org.mifos.connector.channel.service.TestServices;
+import org.mifos.connector.channel.service.TransferService;
+import org.mifos.connector.common.worker.WorkerHarness;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
- * PHEE-578: the call-transfer-API job, against a stub {@code direct:post-transfer} route that records the transfers it
- * would start. Each run of the job made a new random correlation ID, so a re-delivered job paid the voucher twice, and
- * every failure was an incident, also when nothing had been started.
+ * PHEE-578: the call-transfer-API job, with the real transfer service and a stand-in for Zeebe that records the
+ * transfers it starts. Each run of the job made a new random correlation ID, so a re-delivered job paid the voucher
+ * twice, and every failure was an incident, also when nothing had been started.
  */
 class VoucherTransferJobTest {
 
     private static final long PROCESS_INSTANCE = 2251799813685249L;
 
     private final RedisStandIn redis = new RedisStandIn();
-    private final AtomicInteger transfersStarted = new AtomicInteger();
-    private final List<Map<String, Object>> headersSeen = new ArrayList<>();
-    private volatile int answerStatus;
-    private volatile RuntimeException routeFailure;
-    private CamelContext camel;
+    private final WorkerHarness zeebe = new WorkerHarness();
+    private final TransferService transfers = TestServices.transfers(TestServices.starter(zeebe.client()));
     private VoucherTransferJob handler;
     private IdInterceptor idempotency;
 
     @BeforeEach
-    void setUp() throws Exception {
-        camel = new DefaultCamelContext();
-        camel.addRoutes(new RouteBuilder() {
-
-            @Override
-            public void configure() {
-                from("direct:post-transfer").process(exchange -> {
-                    headersSeen.add(new HashMap<>(exchange.getIn().getHeaders()));
-                    if (routeFailure != null) {
-                        throw routeFailure;
-                    }
-                    if (answerStatus != 0) {
-                        exchange.getIn().setHeader(Exchange.HTTP_RESPONSE_CODE, answerStatus);
-                        exchange.getIn().setBody("{\"error\":\"refused\"}");
-                        return;
-                    }
-                    exchange.getIn().setBody("{\"transactionId\":\"tx-" + transfersStarted.incrementAndGet() + "\"}");
-                });
-            }
-        });
-        camel.start();
+    void setUp() {
         idempotency = new IdInterceptor(new ChannelRedisProperties("localhost", 6379, "", 0, 30L,
                 new ChannelRedisProperties.Idempotency(true, "clientCorrelationId_tenant_api", Duration.ofHours(24), Set.of())));
         idempotency.store = new RedisIdempotencyStore(redis.template);
-        handler = new VoucherTransferJob(camel.createProducerTemplate(), new ObjectMapper(), idempotency);
-    }
-
-    @AfterEach
-    void tearDown() {
-        camel.stop();
+        handler = new VoucherTransferJob(transfers, new ObjectMapper(), idempotency);
     }
 
     @Test
@@ -98,9 +67,10 @@ class VoucherTransferJobTest {
         Job job = new Job();
         handler.handle(job.client, job.activated);
 
-        assertThat(headersSeen).hasSize(1);
-        assertThat(headersSeen.get(0)).containsEntry("Platform-TenantId", "greenbank").containsEntry("X-PayeeDFSP-ID", "bluebank")
-                .containsEntry("X-CorrelationID", VoucherTransferJob.correlationId(PROCESS_INSTANCE));
+        assertThat(zeebe.started()).hasSize(1);
+        assertThat(zeebe.started().getFirst().variables()).containsEntry("tenantId", "greenbank")
+                .containsEntry("destinationFspId", "bluebank")
+                .containsEntry("clientCorrelationId", VoucherTransferJob.correlationId(PROCESS_INSTANCE));
     }
 
     @Test
@@ -123,8 +93,7 @@ class VoucherTransferJobTest {
         Job redelivered = new Job();
         handler.handle(redelivered.client, redelivered.activated);
 
-        assertThat(transfersStarted).hasValue(1);
-        assertThat(headersSeen).hasSize(1);
+        assertThat(zeebe.started()).hasSize(1);
         assertThat(redelivered.completedWith()).containsEntry("transferStarted", true).containsEntry("clientCorrelationId",
                 VoucherTransferJob.correlationId(PROCESS_INSTANCE));
     }
@@ -138,13 +107,13 @@ class VoucherTransferJobTest {
         Job job = new Job();
         handler.handle(job.client, job.activated);
 
-        assertThat(headersSeen).isEmpty();
+        verify(zeebe.client(), never()).newCreateInstanceCommand();
         assertThat(job.failedWith()).contains("outcome is unknown").contains("look up the transfer").contains("pendingTimeout");
     }
 
     @Test
     void aRefusalCompletesWithTheReasonAndCanBeStartedAgain() throws Exception {
-        answerStatus = 400;
+        zeebe.failStarts(Status.Code.INVALID_ARGUMENT);
         Job job = new Job();
         handler.handle(job.client, job.activated);
 
@@ -160,7 +129,7 @@ class VoucherTransferJobTest {
         job.variables.remove("initiatorFspId");
         handler.handle(job.client, job.activated);
 
-        assertThat(headersSeen).isEmpty();
+        verify(zeebe.client(), never()).newCreateInstanceCommand();
         assertThat(job.completedWith()).containsEntry("transferStarted", false);
         assertThat((String) job.completedWith().get("transferFailureReason")).contains("initiatorFspId");
     }
@@ -171,13 +140,13 @@ class VoucherTransferJobTest {
         job.variables.put("payeePartyIdType", "ACCOUNT_ID");
         handler.handle(job.client, job.activated);
 
-        assertThat(headersSeen).isEmpty();
+        verify(zeebe.client(), never()).newCreateInstanceCommand();
         assertThat(job.completedWith()).containsEntry("transferStarted", false);
     }
 
     @Test
     void aFiveHundredIsAnIncidentAndARetryStartsNothing() throws Exception {
-        answerStatus = 504;
+        zeebe.failStarts(Status.Code.DEADLINE_EXCEEDED);
         Job job = new Job();
         handler.handle(job.client, job.activated);
 
@@ -185,17 +154,16 @@ class VoucherTransferJobTest {
         assertThat(job.failedWith()).contains("outcome is unknown").contains(VoucherTransferJob.correlationId(PROCESS_INSTANCE));
         verify(job.client, never()).newCompleteCommand(anyLong());
 
-        answerStatus = 0;
         Job retried = new Job();
         handler.handle(retried.client, retried.activated);
-        assertThat(headersSeen).hasSize(1);
-        assertThat(transfersStarted).hasValue(0);
+        verify(zeebe.client()).newCreateInstanceCommand();
+        assertThat(zeebe.started()).isEmpty();
         assertThat(retried.failedWith()).contains("outcome is unknown");
     }
 
     @Test
     void aFailedRouteIsAnIncident() throws Exception {
-        routeFailure = new IllegalStateException("connection reset");
+        doThrow(new IllegalStateException("connection reset")).when(zeebe.client()).newCreateInstanceCommand();
         Job job = new Job();
         handler.handle(job.client, job.activated);
 
@@ -219,7 +187,7 @@ class VoucherTransferJobTest {
 
         assertThat(idempotency.preHandle(request, response, null)).isFalse();
         assertThat(response.getStatus()).isEqualTo(200);
-        assertThat(response.getContentAsString()).contains("tx-1");
+        assertThat(response.getContentAsString()).contains((String) zeebe.started().getFirst().variables().get("transactionId"));
     }
 
     @Test
@@ -231,7 +199,7 @@ class VoucherTransferJobTest {
         Job job = new Job();
         handler.handle(job.client, job.activated);
 
-        assertThat(headersSeen).isEmpty();
+        verify(zeebe.client(), never()).newCreateInstanceCommand();
         assertThat(job.completedWith()).containsEntry("transferStarted", true);
     }
 
@@ -244,7 +212,7 @@ class VoucherTransferJobTest {
         Job job = new Job();
         handler.handle(job.client, job.activated);
 
-        assertThat(headersSeen).isEmpty();
+        verify(zeebe.client(), never()).newCreateInstanceCommand();
         assertThat(job.failedWith()).contains("used before");
     }
 
@@ -253,15 +221,15 @@ class VoucherTransferJobTest {
         IdInterceptor off = new IdInterceptor(new ChannelRedisProperties("localhost", 6379, "", 0, 30L,
                 new ChannelRedisProperties.Idempotency(false, "clientCorrelationId_tenant_api", Duration.ofHours(24), Set.of())));
         off.store = new RedisIdempotencyStore(redis.template);
-        VoucherTransferJob unguarded = new VoucherTransferJob(camel.createProducerTemplate(), new ObjectMapper(), off);
+        VoucherTransferJob unguarded = new VoucherTransferJob(transfers, new ObjectMapper(), off);
 
         Job job = new Job();
         unguarded.handle(job.client, job.activated);
-        assertThat(transfersStarted).hasValue(1);
+        assertThat(zeebe.started()).hasSize(1);
         assertThat(job.completedWith()).containsEntry("transferStarted", true);
         assertThat(redis.data).isEmpty();
 
-        answerStatus = 504;
+        zeebe.failStarts(Status.Code.DEADLINE_EXCEEDED);
         Job failed = new Job();
         unguarded.handle(failed.client, failed.activated);
         assertThat(failed.failedWith()).contains("redis.idempotency is off").contains("retry only if no transfer exists");
@@ -269,7 +237,7 @@ class VoucherTransferJobTest {
 
     @Test
     void aRefusalWhoseCompletionFailsKeepsTheClaim() throws Exception {
-        answerStatus = 400;
+        zeebe.failStarts(Status.Code.INVALID_ARGUMENT);
         Job job = new Job();
         ZeebeFuture<?> rejected = mock(ZeebeFuture.class);
         when(rejected.join()).thenThrow(new IllegalStateException("job no longer activated"));

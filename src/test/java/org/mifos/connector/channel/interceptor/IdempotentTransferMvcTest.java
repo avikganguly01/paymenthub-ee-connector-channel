@@ -4,20 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.camunda.zeebe.client.api.command.ClientStatusException;
 import io.grpc.Status;
 import java.time.Duration;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
-import org.apache.camel.CamelContext;
-import org.apache.camel.Exchange;
-import org.apache.camel.builder.RouteBuilder;
-import org.apache.camel.impl.DefaultCamelContext;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mifos.connector.channel.api.implementation.TransferApiController;
 import org.mifos.connector.channel.config.ChannelRedisProperties;
+import org.mifos.connector.channel.service.TestServices;
+import org.mifos.connector.common.worker.WorkerHarness;
 import org.mifos.connector.exceptionmapper.GlobalExceptionMapper;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -28,8 +23,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /**
  * PHEE-518 through Spring MVC: the interceptor, {@link IdempotentResponseCapture} and {@link GlobalExceptionMapper}
- * around the real {@link TransferApiController}, with a stub {@code direct:post-transfer} route counting the workflows
- * it would start.
+ * around the real {@link TransferApiController} and its service, with a stand-in for Zeebe.
  */
 class IdempotentTransferMvcTest {
 
@@ -39,33 +33,14 @@ class IdempotentTransferMvcTest {
              "amount":{"amount":"1","currency":"USD"}}""";
 
     private final RedisStandIn redis = new RedisStandIn();
-    private final AtomicInteger workflowsStarted = new AtomicInteger();
-    private volatile boolean zeebeRejects;
-    private CamelContext camel;
+    private final WorkerHarness zeebe = new WorkerHarness();
     private MockMvc mvc;
 
     @BeforeEach
-    void setUp() throws Exception {
-        camel = new DefaultCamelContext();
-        camel.addRoutes(new RouteBuilder() {
-
-            @Override
-            public void configure() {
-                from("direct:post-transfer").process(exchange -> {
-                    if (zeebeRejects) {
-                        exchange.setProperty(Exchange.EXCEPTION_CAUGHT, new ClientStatusException(Status.NOT_FOUND, null));
-                        return;
-                    }
-                    exchange.getIn().setBody("{\"transactionId\":\"tx-" + workflowsStarted.incrementAndGet() + "\"}");
-                });
-            }
-        });
-        camel.start();
-
+    void setUp() {
         ObjectMapper objectMapper = new ObjectMapper();
         TransferApiController controller = new TransferApiController();
-        ReflectionTestUtils.setField(controller, "producerTemplate", camel.createProducerTemplate());
-        ReflectionTestUtils.setField(controller, "objectMapper", objectMapper);
+        ReflectionTestUtils.setField(controller, "transfers", TestServices.transfers(TestServices.starter(zeebe.client())));
 
         IdInterceptor interceptor = new IdInterceptor(new ChannelRedisProperties("localhost", 6379, "", 0, 30L,
                 new ChannelRedisProperties.Idempotency(true, "clientCorrelationId_batch_tenant_api", Duration.ofHours(24), Set.of())));
@@ -76,11 +51,6 @@ class IdempotentTransferMvcTest {
                 .setControllerAdvice(new IdempotentResponseCapture(objectMapper), new GlobalExceptionMapper()).build();
     }
 
-    @AfterEach
-    void tearDown() {
-        camel.stop();
-    }
-
     @Test
     void aRepeatedTransferStartsOneWorkflowAndGetsTheSameBytes() throws Exception {
         MockHttpServletResponse first = mvc.perform(transfer("c1")).andReturn().getResponse();
@@ -88,22 +58,25 @@ class IdempotentTransferMvcTest {
 
         assertThat(first.getStatus()).isEqualTo(200);
         assertThat(repeat.getStatus()).isEqualTo(200);
-        assertThat(repeat.getContentAsString()).isEqualTo(first.getContentAsString()).contains("tx-1");
+        assertThat(repeat.getContentAsString()).isEqualTo(first.getContentAsString()).contains(transactionIdOfTheOnlyStart());
         assertThat(repeat.getHeader(IdInterceptor.REPLAY_HEADER)).isEqualTo("true");
-        assertThat(workflowsStarted).hasValue(1);
+        assertThat(zeebe.started()).hasSize(1);
     }
 
     @Test
     void aRejectedTransferReleasesItsClaimAndCanBeRetried() throws Exception {
-        zeebeRejects = true;
+        zeebe.failStarts(Status.Code.NOT_FOUND);
         assertThat(mvc.perform(transfer("c2")).andReturn().getResponse().getStatus()).isEqualTo(412);
         assertThat(redis.data).isEmpty();
 
-        zeebeRejects = false;
         MockHttpServletResponse retry = mvc.perform(transfer("c2")).andReturn().getResponse();
         assertThat(retry.getStatus()).isEqualTo(200);
         assertThat(retry.getHeader(IdInterceptor.REPLAY_HEADER)).isNull();
-        assertThat(workflowsStarted).hasValue(1);
+        assertThat(zeebe.started()).hasSize(1);
+    }
+
+    private String transactionIdOfTheOnlyStart() {
+        return (String) zeebe.started().getFirst().variables().get("transactionId");
     }
 
     private static MockHttpServletRequestBuilder transfer(String correlationId) {

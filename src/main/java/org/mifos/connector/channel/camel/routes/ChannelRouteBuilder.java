@@ -3,27 +3,11 @@ package org.mifos.connector.channel.camel.routes;
 import static java.util.Base64.getEncoder;
 import static java.util.Spliterators.spliteratorUnknownSize;
 import static java.util.stream.StreamSupport.stream;
-import static org.mifos.connector.channel.camel.config.CamelProperties.AUTH_TYPE;
 import static org.mifos.connector.channel.camel.config.CamelProperties.BATCH_ID;
 import static org.mifos.connector.channel.camel.config.CamelProperties.CLIENTCORRELATIONID;
-import static org.mifos.connector.channel.camel.config.CamelProperties.PAYEE_DFSP_ID;
-import static org.mifos.connector.channel.camel.config.CamelProperties.PAYMENT_SCHEME_HEADER;
-import static org.mifos.connector.channel.camel.config.CamelProperties.REGISTERING_INSTITUTION_ID;
 import static org.mifos.connector.channel.zeebe.ZeebeMessages.OPERATOR_MANUAL_RECOVERY;
-import static org.mifos.connector.channel.zeebe.ZeebeVariables.ACCOUNT;
-import static org.mifos.connector.channel.zeebe.ZeebeVariables.AMS;
-import static org.mifos.connector.channel.zeebe.ZeebeVariables.CHANNEL_REQUEST;
-import static org.mifos.connector.channel.zeebe.ZeebeVariables.IS_AUTHORISATION_REQUIRED;
-import static org.mifos.connector.channel.zeebe.ZeebeVariables.IS_RTP_REQUEST;
-import static org.mifos.connector.channel.zeebe.ZeebeVariables.PARTY_ID;
-import static org.mifos.connector.channel.zeebe.ZeebeVariables.PARTY_ID_TYPE;
-import static org.mifos.connector.channel.zeebe.ZeebeVariables.PAYMENT_SCHEME;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.TENANT_ID;
 import static org.mifos.connector.channel.zeebe.ZeebeVariables.TRANSACTION_ID;
-import static org.mifos.connector.common.mojaloop.type.InitiatorType.CONSUMER;
-import static org.mifos.connector.common.mojaloop.type.Scenario.TRANSFER;
-import static org.mifos.connector.common.mojaloop.type.TransactionRole.PAYEE;
-import static org.mifos.connector.common.mojaloop.type.TransactionRole.PAYER;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -44,7 +28,6 @@ import java.util.Spliterator;
 import javax.net.ssl.HttpsURLConnection;
 import org.apache.camel.Exchange;
 import org.apache.camel.LoggingLevel;
-import org.apache.camel.component.bean.validator.BeanValidationException;
 import org.apache.camel.model.dataformat.JsonLibrary;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -53,28 +36,16 @@ import org.mifos.connector.channel.camel.UnknownTenantException;
 import org.mifos.connector.channel.camel.config.Client;
 import org.mifos.connector.channel.camel.config.ClientProperties;
 import org.mifos.connector.channel.config.BpmnFlowProperties;
-import org.mifos.connector.channel.config.DestinationProperties;
-import org.mifos.connector.channel.config.MpesaNotificationProperties;
 import org.mifos.connector.channel.config.OperationsProperties;
 import org.mifos.connector.channel.config.RestAuthorizationProperties;
-import org.mifos.connector.channel.gsma_api.GsmaP2PResponseDto;
 import org.mifos.connector.channel.model.OpsTxnResponseDTO;
 import org.mifos.connector.channel.model.ValidationResponseDTO;
-import org.mifos.connector.channel.properties.TenantImplementation;
-import org.mifos.connector.channel.properties.TenantImplementationProperties;
-import org.mifos.connector.channel.utils.AMSProps;
-import org.mifos.connector.channel.utils.AMSUtils;
 import org.mifos.connector.channel.utils.Constants;
 import org.mifos.connector.channel.zeebe.ZeebeProcessStarter;
 import org.mifos.connector.common.camel.AuthProcessor;
 import org.mifos.connector.common.camel.AuthProperties;
 import org.mifos.connector.common.camel.ErrorHandlerRouteBuilder;
-import org.mifos.connector.common.channel.dto.RegisterAliasRequestDTO;
-import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
 import org.mifos.connector.common.channel.dto.TransactionStatusResponseDTO;
-import org.mifos.connector.common.gsma.dto.GsmaTransfer;
-import org.mifos.connector.common.mojaloop.dto.FspMoneyData;
-import org.mifos.connector.common.mojaloop.dto.TransactionType;
 import org.mifos.connector.common.mojaloop.type.TransferState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -94,51 +65,28 @@ public class ChannelRouteBuilder extends ErrorHandlerRouteBuilder {
 
     private Logger logger = LoggerFactory.getLogger(this.getClass());
 
-    private static final String DEFAULT_COLLECTION_PAYMENT_SCHEME = "mpesa";
-
-    @Autowired
-    private AMSUtils amsUtils;
-
-    @Autowired
-    TenantImplementationProperties tenantImplementationProperties;
-
-    private String paymentTransferFlow;
-    private String specialPaymentTransferFlow;
-    private String specialPayerPrefix;
-    private String transactionRequestFlow;
-    private String partyRegistration;
     private String inboundTransactionReqFlow;
     private String restAuthHost;
     private String operationsUrl;
     private Boolean operationsAuthEnabled;
     private String transfersEndpoint;
     private String transactionEndpoint;
-    private Boolean isNotificationSuccessServiceEnabled;
-    private Boolean isNotificationFailureServiceEnabled;
     private ZeebeProcessStarter zeebeProcessStarter;
     private ZeebeClient zeebeClient;
     private List<String> dfspIds;
     private ObjectMapper objectMapper;
     private ClientProperties clientProperties;
     private RestTemplate restTemplate;
-    private String timer;
     private String restAuthHeader;
-    String destinationDfspId;
 
     public ChannelRouteBuilder(@Value("#{'${dfspids}'.split(',')}") List<String> dfspIds, BpmnFlowProperties bpmnFlows,
-            OperationsProperties operations, RestAuthorizationProperties restAuthorization, MpesaNotificationProperties mpesaNotification,
-            DestinationProperties destination, @Value("${timer}") String timer, ZeebeClient zeebeClient,
+            OperationsProperties operations, RestAuthorizationProperties restAuthorization, ZeebeClient zeebeClient,
             ZeebeProcessStarter zeebeProcessStarter, @Autowired(required = false) AuthProcessor authProcessor,
             @Autowired(required = false) AuthProperties authProperties, ObjectMapper objectMapper, ClientProperties clientProperties,
             RestTemplate restTemplate) {
         super(authProcessor, authProperties);
         super.configure();
-        this.paymentTransferFlow = bpmnFlows.paymentTransfer();
-        this.specialPaymentTransferFlow = bpmnFlows.specialPaymentTransfer();
-        this.specialPayerPrefix = bpmnFlows.specialPayerPrefix();
-        this.transactionRequestFlow = bpmnFlows.transactionRequest();
         this.inboundTransactionReqFlow = bpmnFlows.inboundTransactionReqFlow();
-        this.partyRegistration = bpmnFlows.partyRegistration();
         this.zeebeProcessStarter = zeebeProcessStarter;
         this.zeebeClient = zeebeClient;
         this.dfspIds = dfspIds;
@@ -149,12 +97,8 @@ public class ChannelRouteBuilder extends ErrorHandlerRouteBuilder {
         this.operationsUrl = operations.url();
         this.transfersEndpoint = operations.endpoint().transfers();
         this.transactionEndpoint = operations.endpoint().transactionReq();
-        this.isNotificationSuccessServiceEnabled = mpesaNotification.success().enabled();
-        this.isNotificationFailureServiceEnabled = mpesaNotification.failure().enabled();
-        this.timer = timer;
         this.restAuthHeader = restAuthorization.header();
         this.operationsAuthEnabled = operations.authEnabled();
-        this.destinationDfspId = destination.dfspid();
     }
 
     @Override
@@ -162,9 +106,7 @@ public class ChannelRouteBuilder extends ErrorHandlerRouteBuilder {
         handleExceptions();
         indexRoutes();
         transferRoutes();
-        collectionRoutes();
         transactionRoutes();
-        partyRegistrationRoutes();
         jobRoutes();
         workflowRoutes();
         acknowledgementRoutes();
@@ -172,18 +114,6 @@ public class ChannelRouteBuilder extends ErrorHandlerRouteBuilder {
     }
 
     private void handleExceptions() {
-        onException(BeanValidationException.class).process(e -> {
-            JSONArray violations = new JSONArray();
-            e.getProperty(Exchange.EXCEPTION_CAUGHT, BeanValidationException.class).getConstraintViolations().forEach(v -> {
-                violations.put(v.getPropertyPath() + " --- " + v.getMessage());
-            });
-
-            JSONObject response = new JSONObject();
-            response.put("violations", violations);
-            e.getIn().setBody(response.toString());
-            e.removeProperties("*");
-        }).setHeader(Exchange.HTTP_RESPONSE_CODE, constant(400)).stop();
-
         onException(InvalidFormatException.class).process(e -> {
             JSONArray violations = new JSONArray();
             // the field and the value, not Jackson's message (it names the DTO classes)
@@ -196,9 +126,8 @@ public class ChannelRouteBuilder extends ErrorHandlerRouteBuilder {
             e.removeProperties("*");
         }).setHeader(Exchange.HTTP_RESPONSE_CODE, constant(400)).stop();
 
-        // Invalid input found before the workflow starts (unparseable JSON, a non-numeric amount, a collection without
-        // its payer entries): 400, nothing was started. It was a 500, which callers read as "outcome unknown"
-        // (PHEE-509). Nothing after startZeebeWorkflow in these routes throws these exceptions.
+        // Input a route can't read (unparseable JSON, a missing field): 400, nothing was done. It was a 500, which
+        // callers read as "outcome unknown" (PHEE-509).
         onException(JsonProcessingException.class, NumberFormatException.class, JSONException.class).process(e -> {
             Exception invalid = e.getProperty(Exchange.EXCEPTION_CAUGHT, Exception.class);
             JSONObject response = new JSONObject();
@@ -317,72 +246,6 @@ public class ChannelRouteBuilder extends ErrorHandlerRouteBuilder {
                     }
                     e.getIn().setBody(objectMapper.writeValueAsString(response));
                 });
-
-        from("direct:post-transfer").id("inbound-transaction-request")
-                .log(LoggingLevel.INFO, "## CHANNEL -> PAYER inbound transfer request: ${body}").unmarshal()
-                .json(JsonLibrary.Jackson, TransactionChannelRequestDTO.class).to("bean-validator:request").process(exchange -> {
-                    Map<String, Object> extraVariables = new HashMap<>();
-                    extraVariables.put(IS_RTP_REQUEST, false);
-
-                    // adding batchId zeebeVariable form header
-                    String batchIdHeader = exchange.getIn().getHeader(BATCH_ID, String.class);
-                    extraVariables.put(BATCH_ID, batchIdHeader);
-
-                    String tenantId = exchange.getIn().getHeader("Platform-TenantId", String.class);
-                    String payeeDfspId = exchange.getIn().getHeader(PAYEE_DFSP_ID, String.class);
-                    String registeringInstitutionId = exchange.getIn().getHeader("X-Registering-Institution-ID", String.class);
-                    String clientCorrelationId = exchange.getIn().getHeader("X-CorrelationID", String.class);
-                    logger.info("## CHANNEL Client Correlation Id: {}", clientCorrelationId);
-                    if (tenantId == null || !dfspIds.contains(tenantId)) {
-                        throw new UnknownTenantException(tenantId);
-                    }
-                    extraVariables.put(TENANT_ID, tenantId);
-                    extraVariables.put(REGISTERING_INSTITUTION_ID, registeringInstitutionId);
-
-                    TransactionChannelRequestDTO channelRequest = exchange.getIn().getBody(TransactionChannelRequestDTO.class);
-                    TransactionType transactionType = new TransactionType();
-                    transactionType.setInitiator(PAYER);
-                    transactionType.setInitiatorType(CONSUMER);
-                    transactionType.setScenario(TRANSFER);
-                    channelRequest.setTransactionType(transactionType);
-                    channelRequest.getPayer().getPartyIdInfo().setFspId(tenantId);
-                    if (payeeDfspId == null || payeeDfspId.isBlank()) {
-                        channelRequest.getPayee().getPartyIdInfo().setFspId(destinationDfspId);
-                    } else {
-                        channelRequest.getPayee().getPartyIdInfo().setFspId(payeeDfspId);
-                    }
-                    String customDataString = String.valueOf(channelRequest.getCustomData());
-                    String currency = channelRequest.getAmount().getCurrency();
-
-                    extraVariables.put("customData", customDataString);
-                    extraVariables.put("currency", currency);
-                    extraVariables.put("initiator", transactionType.getInitiator().name());
-                    extraVariables.put("initiatorType", transactionType.getInitiatorType().name());
-                    extraVariables.put("scenario", transactionType.getScenario().name());
-                    extraVariables.put("amount",
-                            new FspMoneyData(channelRequest.getAmount().getAmountDecimal(), channelRequest.getAmount().getCurrency()));
-                    extraVariables.put("clientCorrelationId", clientCorrelationId);
-                    extraVariables.put("initiatorFspId", channelRequest.getPayer().getPartyIdInfo().getFspId());
-                    extraVariables.put("destinationFspId", channelRequest.getPayee().getPartyIdInfo().getFspId());
-                    String tenantSpecificBpmn;
-                    String bpmn = getWorkflowForTenant(tenantId, "payment-transfer");
-                    if (!specialPayerPrefix.isBlank()
-                            && channelRequest.getPayer().getPartyIdInfo().getPartyIdentifier().startsWith(specialPayerPrefix)) {
-                        tenantSpecificBpmn = bpmn.equals("default") ? specialPaymentTransferFlow.replace("{dfspid}", tenantId)
-                                : bpmn.replace("{dfspid}", tenantId);
-                        extraVariables.put("specialTermination", true);
-                    } else {
-                        tenantSpecificBpmn = bpmn.equals("default") ? paymentTransferFlow.replace("{dfspid}", tenantId)
-                                : bpmn.replace("{dfspid}", tenantId);
-                        extraVariables.put("specialTermination", false);
-                    }
-
-                    String transactionId = zeebeProcessStarter.startZeebeWorkflow(tenantSpecificBpmn,
-                            objectMapper.writeValueAsString(channelRequest), extraVariables);
-                    JSONObject response = new JSONObject();
-                    response.put("transactionId", transactionId);
-                    exchange.getIn().setBody(response.toString());
-                });
     }
 
     public ResponseEntity<String> fetchApibyWorkflowKey(HttpEntity<String> entity, long workflowInstanceKey) {
@@ -417,148 +280,7 @@ public class ChannelRouteBuilder extends ErrorHandlerRouteBuilder {
         return requestType;
     }
 
-    private void collectionRoutes() {
-        from("direct:post-collection").id("inboundTransactionReqFlow-payment-request")
-                .log(LoggingLevel.INFO, "## CHANNEL -> MPESA transaction request").to("bean-validator:request") // todo
-                                                                                                                // revisit
-                                                                                                                // function
-                                                                                                                // is
-                                                                                                                // breaking
-                .process(exchange -> {
-
-                    amsUtils.postConstruct();
-
-                    Map<String, Object> extraVariables = new HashMap<>();
-                    extraVariables.put("initiator", "PAYEE");
-                    extraVariables.put("initiatorType", "BUSINESS");
-                    extraVariables.put("scenario", "MPESA");
-
-                    String tenantId = exchange.getIn().getHeader("Platform-TenantId", String.class);
-                    String clientCorrelationId = exchange.getIn().getHeader("X-CorrelationID", String.class);
-                    if (tenantId == null || !dfspIds.contains(tenantId)) {
-                        throw new UnknownTenantException(tenantId);
-                    }
-                    extraVariables.put(TENANT_ID, tenantId);
-                    String paymentScheme = getCollectionPaymentScheme(exchange.getIn().getHeader(PAYMENT_SCHEME_HEADER, String.class));
-                    extraVariables.put(PAYMENT_SCHEME, paymentScheme);
-                    String tenantSpecificBpmn;
-
-                    String channelRequestBodyString = exchange.getIn().getBody(String.class);
-                    JSONObject body = new JSONObject(channelRequestBodyString);
-                    JSONArray payer = body.getJSONArray("payer");
-
-                    String finalAmsVal = getFinalAmsValue(payer, extraVariables);
-
-                    JSONObject amountObj = body.getJSONObject("amount");
-                    String currency = amountObj.getString("currency");
-                    Object customDataObj = amsUtils.getOrDefault(body, "customData", "");
-                    String customDataString = String.valueOf(customDataObj);
-                    logger.info("Final Value for ams : " + finalAmsVal);
-                    extraVariables.put(AMS, finalAmsVal);
-
-                    String bpmn = getWorkflowForTenant(tenantId, "outbound-transfer-request");
-                    if (bpmn.equals("default")) {
-                        bpmn = inboundTransactionReqFlow;
-                    }
-                    tenantSpecificBpmn = bpmn.replace("{dfspid}", tenantId).replace("{ams}", finalAmsVal).replace("{ps}", paymentScheme);
-
-                    String amount = body.getJSONObject("amount").getString("amount");
-
-                    extraVariables.put("customData", customDataString);
-                    extraVariables.put("currency", currency);
-                    extraVariables.put("amount", amount);
-                    extraVariables.put("isNotificationsSuccessEnabled", isNotificationSuccessServiceEnabled);
-                    extraVariables.put("isNotificationsFailureEnabled", isNotificationFailureServiceEnabled);
-                    extraVariables.put("timer", timer);
-                    extraVariables.put("clientCorrelationId", clientCorrelationId);
-
-                    String transactionId = zeebeProcessStarter.startInboundTransactionZeebeWorkflow(tenantSpecificBpmn,
-                            channelRequestBodyString, extraVariables);
-                    JSONObject response = new JSONObject();
-                    response.put("transactionId", transactionId);
-                    exchange.getIn().setBody(response.toString());
-                });
-    }
-
-    private String getFinalAmsValue(JSONArray payer, Map<String, Object> extraVariables) {
-        String primaryIdentifierVal = "";
-        String secondaryIdentifierVal = "";
-        String primaryIdentifierName = "";
-        String secondaryIdentifierName = "";
-        String finalAmsVal = "value";
-        primaryIdentifierName = ((JSONObject) payer.get(0)).getString("key");
-        secondaryIdentifierName = ((JSONObject) payer.get(1)).getString("key");
-        primaryIdentifierVal = ((JSONObject) payer.get(0)).getString("value");
-        secondaryIdentifierVal = ((JSONObject) payer.get(1)).getString("value");
-        for (AMSProps.AMS amsIdentifier : amsUtils.postConstruct()) {
-            logger.debug("KEY VALUE PAIR : {} {}", amsIdentifier.getIdentifier(), amsIdentifier.getValue());
-            String identifier = amsIdentifier.getIdentifier();
-            if (identifier.equalsIgnoreCase(secondaryIdentifierName)) {
-                finalAmsVal = amsIdentifier.getValue();
-                logger.debug("Assigned from secondary {}", finalAmsVal);
-                break;
-            } else if (identifier.equalsIgnoreCase(primaryIdentifierName)) {
-                finalAmsVal = amsIdentifier.getValue();
-                // logic to keep correct primary/secondary identifier for line 345-346
-                String temp = primaryIdentifierVal;
-                primaryIdentifierVal = secondaryIdentifierVal;
-                secondaryIdentifierVal = temp;
-                logger.debug("Assigned from primary {}", finalAmsVal);
-                break;
-            } else {
-                if (identifier.equalsIgnoreCase("default")) {
-                    finalAmsVal = amsIdentifier.getDefaultValue();
-                    logger.debug("Assigned default from secondary {}", finalAmsVal);
-                }
-            }
-        } // end for loop
-
-        extraVariables.put("accountId", secondaryIdentifierVal);
-        extraVariables.put("phoneNumber", primaryIdentifierVal);
-        return finalAmsVal;
-    }
-
     private void transactionRoutes() {
-        from("direct:post-transaction-request").id("inbound-payment-request")
-                .log(LoggingLevel.INFO, "## CHANNEL -> PAYEE inbound transaction request").unmarshal()
-                .json(JsonLibrary.Jackson, TransactionChannelRequestDTO.class).to("bean-validator:request")// todo
-                                                                                                           // revisit
-                                                                                                           // function
-                                                                                                           // is
-                                                                                                           // breaking
-                .process(exchange -> {
-                    Map<String, Object> extraVariables = new HashMap<>();
-                    TransactionType transactionType = new TransactionType();
-                    transactionType.setInitiator(PAYEE);
-                    transactionType.setInitiatorType(CONSUMER);
-                    transactionType.setScenario(TRANSFER);
-                    extraVariables.put("initiator", transactionType.getInitiator().name());
-                    extraVariables.put("initiatorType", transactionType.getInitiatorType().name());
-                    extraVariables.put("scenario", transactionType.getScenario().name());
-
-                    extraVariables.put(IS_RTP_REQUEST, true);
-                    // variables.put(AUTH_RETRIES_LEFT, 3); // TODO if auth enabled
-                    extraVariables.put(IS_AUTHORISATION_REQUIRED, false); // TODO how to decide?
-                    extraVariables.put(AUTH_TYPE, "NONE");
-
-                    String tenantId = exchange.getIn().getHeader("Platform-TenantId", String.class);
-                    if (tenantId == null || !dfspIds.contains(tenantId)) {
-                        throw new UnknownTenantException(tenantId);
-                    }
-                    String clientCorrelationId = exchange.getIn().getHeader("X-CorrelationID", String.class);
-                    extraVariables.put("clientCorrelationId", clientCorrelationId);
-                    String tenantSpecificBpmn = transactionRequestFlow.replace("{dfspid}", tenantId);
-
-                    TransactionChannelRequestDTO channelRequest = exchange.getIn().getBody(TransactionChannelRequestDTO.class);
-                    channelRequest.setTransactionType(transactionType);
-
-                    String transactionId = zeebeProcessStarter.startZeebeWorkflow(tenantSpecificBpmn,
-                            objectMapper.writeValueAsString(channelRequest), extraVariables);
-                    JSONObject response = new JSONObject();
-                    response.put("transactionId", transactionId);
-                    exchange.getIn().setBody(response.toString());
-                });
-
         from("direct:post-transaction-resolve").id("transaction-resolve").log(LoggingLevel.INFO, "## operator transaction resolve")
                 .process(e -> {
                     Map<String, Object> variables = new HashMap<>();
@@ -570,26 +292,6 @@ public class ChannelRouteBuilder extends ErrorHandlerRouteBuilder {
                     zeebeClient.newPublishMessageCommand().messageName(OPERATOR_MANUAL_RECOVERY)
                             .correlationKey(e.getIn().getHeader(TRANSACTION_ID, String.class)).timeToLive(Duration.ofMillis(30000))
                             .variables(variables).send();
-                }).setBody(constant((Object) null));
-    }
-
-    private void partyRegistrationRoutes() {
-        from("direct:post-party-registration").id("inbound-party-registration-request")
-                .log(LoggingLevel.INFO, "## CHANNEL -> PHEE inbound party registration request").unmarshal()
-                .json(JsonLibrary.Jackson, RegisterAliasRequestDTO.class).to("bean-validator:request").process(exchange -> {
-                    String tenantId = exchange.getIn().getHeader("Platform-TenantId", String.class);
-                    if (tenantId == null || !dfspIds.contains(tenantId)) {
-                        throw new UnknownTenantException(tenantId);
-                    }
-                    RegisterAliasRequestDTO channelRequest = exchange.getIn().getBody(RegisterAliasRequestDTO.class);
-                    Map<String, Object> variables = new HashMap<>();
-                    variables.put(TENANT_ID, tenantId);
-                    variables.put(PARTY_ID_TYPE, channelRequest.getIdType().name());
-                    variables.put(PARTY_ID, channelRequest.getIdValue());
-                    variables.put(ACCOUNT, channelRequest.getAccountId());
-                    String tenantSpecificBpmn = partyRegistration.replace("{dfspid}", tenantId);
-
-                    zeebeProcessStarter.startZeebeWorkflow(tenantSpecificBpmn, objectMapper.writeValueAsString(channelRequest), variables);
                 }).setBody(constant((Object) null));
     }
 
@@ -689,41 +391,6 @@ public class ChannelRouteBuilder extends ErrorHandlerRouteBuilder {
                         throw new RuntimeException(ex);
                     }
                 });
-
-        from("direct:post-gsma-transaction").id("gsma-transfer").unmarshal().json(JsonLibrary.Jackson, GsmaTransfer.class)
-                .log(LoggingLevel.INFO, "GSMA Transfer Body").process(e -> {
-                    GsmaTransfer gsmaTranfer = e.getIn().getBody(GsmaTransfer.class);
-                    logger.info("Gsma Transfer DTO : {}", String.valueOf(gsmaTranfer));
-                    String subtype = gsmaTranfer.getSubType();
-                    String type = gsmaTranfer.getType();
-                    String amsName = e.getIn().getHeader("amsName").toString();
-                    String accountHoldingInstitutionId = e.getIn().getHeader("accountHoldingInstitutionId").toString();
-                    String clientCorrelationId = e.getIn().getHeader("X-CorrelationID", String.class);
-                    String callbackURL = e.getIn().getHeader("X-CallbackURL").toString();
-                    String tenantId = (String) e.getIn().getHeader("Platform-TenantId");
-                    Map<String, Object> variables = amsUtils.setZeebeVariables(gsmaTranfer.getCustomData(), timer);
-                    if (tenantId != null && !tenantId.isEmpty()) {
-                        variables.put(TENANT_ID, tenantId);
-                    } else {
-                        variables.put(TENANT_ID, accountHoldingInstitutionId);
-                        tenantId = accountHoldingInstitutionId;
-                    }
-                    variables.put("accountHoldingInstitutionId", accountHoldingInstitutionId);
-                    variables.put(CHANNEL_REQUEST, objectMapper.writeValueAsString(gsmaTranfer));
-                    variables.put("clientCorrelationId", clientCorrelationId);
-                    variables.put("X-CallbackURL", callbackURL);
-                    // tenantId in workflowName should be changed to accountHoldingInstitutionId;
-                    String workflowName = new StringBuilder().append(subtype).append("_").append(type).append("_").append(amsName)
-                            .append("-").append(tenantId).toString();
-                    logger.info("Workflow Name:{}", workflowName);
-                    String transactionId = zeebeProcessStarter.startZeebeWorkflowC2B(workflowName, variables);
-                    GsmaP2PResponseDto responseDto = new GsmaP2PResponseDto();
-                    responseDto.transactionId = transactionId;
-
-                    JSONObject response = new JSONObject();
-                    response.put("transactionId", transactionId);
-                    e.getIn().setBody(response.toString());
-                });
     }
 
     public String getVariableValue(Iterator<Object> iterator, String variableName) {
@@ -775,23 +442,6 @@ public class ChannelRouteBuilder extends ErrorHandlerRouteBuilder {
         }
         HttpEntity<String> entity = new HttpEntity<String>(null, httpHeaders);
         return entity;
-    }
-
-    public String getWorkflowForTenant(String tenantId, String useCase) {
-
-        for (TenantImplementation tenant : tenantImplementationProperties.getTenants()) {
-            if (tenant.getId().equals(tenantId)) {
-                return tenant.getFlows().getOrDefault(useCase, "default");
-            }
-        }
-        return "default";
-    }
-
-    private String getCollectionPaymentScheme(String paymentSchemeHeaderValue) {
-        if (paymentSchemeHeaderValue != null && !paymentSchemeHeaderValue.isBlank()) {
-            return paymentSchemeHeaderValue.toLowerCase();
-        }
-        return DEFAULT_COLLECTION_PAYMENT_SCHEME;
     }
 
     public TransactionStatusResponseDTO setTxnFound(TransactionStatusResponseDTO response, OpsTxnResponseDTO txnResponseDTO) {

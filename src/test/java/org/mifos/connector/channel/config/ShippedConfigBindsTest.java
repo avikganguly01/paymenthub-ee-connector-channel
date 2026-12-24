@@ -101,6 +101,17 @@ class ShippedConfigBindsTest {
     }
 
     @Test
+    void aTokenCheckThatNoLongerExistsStopsTheStart() {
+        ApplicationContextRunner checkOn = withShippedYaml().withUserConfiguration(OnlyRestAuthorization.class)
+                .withPropertyValues("rest.authorization.enabled=true");
+
+        checkOn.run(context -> assertThat(context).hasNotFailed());
+        checkOn.withPropertyValues("rest.authorization.settings[0].endpoint=direct:post-transfer",
+                "rest.authorization.settings[0].authority=PAY")
+                .run(context -> assertThat(context.getStartupFailure()).hasStackTraceContaining("Remove rest.authorization.settings"));
+    }
+
+    @Test
     void aValueSetToNothingOnABooleanFieldStopsStartup() {
         withShippedYaml().withUserConfiguration(OnlyMpesaNotification.class).withPropertyValues("mpesa.notification.success.enabled=")
                 .run(context -> {
