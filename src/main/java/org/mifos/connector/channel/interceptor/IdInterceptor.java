@@ -229,7 +229,7 @@ public class IdInterceptor implements HandlerInterceptor {
                     logger.error("Idempotency key {} no longer held this request's claim; its response was not kept", key);
                 }
             } else if (ex != null || status >= 500 || status == HttpServletResponse.SC_NOT_ACCEPTABLE) {
-                // 406: Spring finds it only when it writes the answer, so the workflow has already started
+                // 406: Spring finds it only when it writes the answer, so the workflow may already have started
                 // a 5xx means the outcome is unknown: the workflow may have started (a Zeebe timeout, PHEE-509).
                 // Releasing would let a repeat start it again, so the claim stays pending: a repeat gets 409 until
                 // redis.idempotency.pendingTimeout, or until an operator checks the transfer and deletes the key
