@@ -37,7 +37,9 @@ public class GSMATransferAPIController implements GSMATransferAPI {
             throw zeebe.getStatusCode() == Status.Code.NOT_FOUND ? zeebe : RouteResults.zeebeFailure(zeebe);
         } catch (Exception failure) {
             // not the message: it can quote the request
-            LOGGER.error("GSMA transfer failed: {}", failure.getClass().getSimpleName());
+            LOGGER.error("GSMA transfer failed: tenant {}, correlation ID {}, batch {}: {}", tenant, correlationId, batchId,
+                    failure.getClass().getSimpleName());
+            LOGGER.debug("GSMA transfer failed", failure);
             return new ResponseEntity<>(null, HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }

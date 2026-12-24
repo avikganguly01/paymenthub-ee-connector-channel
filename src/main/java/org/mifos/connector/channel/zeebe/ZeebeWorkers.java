@@ -22,6 +22,7 @@ import org.mifos.connector.channel.config.ZeebeProperties;
 import org.mifos.connector.channel.interceptor.IdInterceptor;
 import org.mifos.connector.channel.service.TransferService;
 import org.mifos.connector.common.channel.dto.TransactionChannelRequestDTO;
+import org.mifos.connector.common.worker.JobVariables;
 import org.mifos.connector.common.worker.Step;
 import org.mifos.connector.common.worker.StepHandler;
 import org.slf4j.Logger;
@@ -90,7 +91,7 @@ public class ZeebeWorkers {
     private Map<String, Object> errorSeen(Map<String, Object> variables) {
         Object errorInfoVariable = variables.get(ERROR_INFORMATION);
         if (errorInfoVariable != null) {
-            logger.error("Transfer {} ended with an error", variables.get(TRANSACTION_ID));
+            logger.error("Transfer {} ended with an error, code {}", variables.get(TRANSACTION_ID), errorCode(errorInfoVariable));
             // the other side's text, which can name a customer
             logger.debug("Error occurred: {}", describeErrorInformation(errorInfoVariable));
         }
@@ -98,8 +99,17 @@ public class ZeebeWorkers {
     }
 
     private Map<String, Object> operatorNeeded(Map<String, Object> variables) {
-        logger.info("Transfer {} response did not arrive after {} retries, operator decision required!", variables.get(TRANSACTION_ID), 3);
+        logger.info("Transfer {} response did not arrive, operator decision required!", variables.get(TRANSACTION_ID));
         return Map.of();
+    }
+
+    /** The code of a Mojaloop error document. Unlike the rest of it, it names no customer. */
+    private static String errorCode(Object errorInfoVariable) {
+        try {
+            return new JSONObject(String.valueOf(errorInfoVariable)).getJSONObject("errorInformation").optString("errorCode", "none");
+        } catch (JSONException e) {
+            return "none";
+        }
     }
 
     /**
@@ -132,7 +142,7 @@ public class ZeebeWorkers {
 
     private Map<String, Object> sendTransferResponse(String jobType, Map<String, Object> variables, Map<String, Object> response) {
         variables.putAll(response);
-        String transactionId = variables.get(TRANSACTION_ID).toString();
+        String transactionId = JobVariables.requiredAsText(variables, TRANSACTION_ID);
         try {
             zeebeClient.newPublishMessageCommand().messageName("transferResponse").correlationKey(transactionId)
                     .messageId(transactionId + "-" + jobType).timeToLive(Duration.ofMillis(30000)).variables(variables).send().join();

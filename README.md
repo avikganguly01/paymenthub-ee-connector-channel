@@ -31,6 +31,8 @@ The HTTP calls for lookups and biller validation ignore `http.proxyHost` and `ja
 ## Payee result messages
 `send-payee-success-to-channel` sends a `transferResponse` message that says the deposit failed, and `send-payee-failure-to-channel` sends one that says it succeeded. No workflow in Mifos Gazelle uses these two job types. Check the direction before you use them in a workflow of your own.
 
+A second message of the same job type for the same transaction within 30 seconds is dropped, and the job still completes.
+
 ## Branches
 - `dev` is the active development branch — all PRs should target `dev`.
 - `main` holds released versions.
