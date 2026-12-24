@@ -1,5 +1,8 @@
 package org.mifos.connector.channel.api;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.any;
+import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
@@ -16,6 +19,17 @@ class RefusedRequestTest extends ChannelRecording {
         Answer answer = post("/channel/transfer", "{\"payer\":{\"name\":Zanzibar", "Platform-TenantId", "greenbank");
 
         assertThat(answer.status()).isEqualTo(400);
+        assertThat(log).doesNotContain("Zanzibar");
+    }
+
+    @Test
+    void aBillersUnreadableAnswerIsNotLogged(CapturedOutput log) {
+        OTHERS.stubFor(any(anyUrl()).willReturn(okJson("Zanzibar")));
+
+        Answer answer = post("/accounts/validate/a/1", "{}", "amsUrl", others(), "amsName", "paygops", "accountHoldingInstitutionId",
+                "gorilla");
+
+        assertThat(answer).isEqualTo(json(200, "{\"reconciled\":false}"));
         assertThat(log).doesNotContain("Zanzibar");
     }
 

@@ -55,8 +55,10 @@ public class TxnStateService {
         TransferState state = Constants.COMPLETED.equals(String.valueOf(transaction.getStatus())) ? TransferState.COMMITTED
                 : TransferState.RECEIVED;
         long workflowInstanceKey = transaction.getWorkflowInstanceKey();
-        // nothing in the answer comes from the details, but a failure to read them still fails the lookup
-        new JSONObject(get("/transfer/" + workflowInstanceKey, tenant)).getJSONArray(Constants.VARIABLES);
+        // nothing in the answer comes from the details, but details without a readable transferCode still fail the
+        // lookup
+        JSONObject details = new JSONObject(get("/transfer/" + workflowInstanceKey, tenant));
+        TransferStatusService.value(details.getJSONArray(Constants.VARIABLES), Constants.TRANSFER_CODE);
         return new TxnStateResponseDTO(transaction.getTransactionId(), String.valueOf(state));
     }
 

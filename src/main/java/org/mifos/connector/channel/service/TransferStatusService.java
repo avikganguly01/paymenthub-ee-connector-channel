@@ -72,7 +72,7 @@ public class TransferStatusService {
                 .header("Authorization", "Bearer " + token).retrieve().body(String.class));
     }
 
-    private static String value(JSONArray variables, String name) {
+    static String value(JSONArray variables, String name) {
         for (Object each : variables) {
             JSONObject variable = (JSONObject) each;
             if (name.equals(variable.getString("name"))) {

@@ -31,6 +31,6 @@ public class OperatorService {
         } catch (JSONException e) {
             // not rethrown: org.json quotes the request in its messages, and the exception ends up in the log
         }
-        throw new IllegalArgumentException("The request names no job to resolve");
+        throw new IllegalArgumentException("The job request is incomplete or can't be read; some commands may have been sent");
     }
 }

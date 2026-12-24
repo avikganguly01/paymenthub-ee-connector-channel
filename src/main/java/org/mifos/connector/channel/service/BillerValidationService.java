@@ -5,6 +5,7 @@ import org.mifos.connector.channel.model.ValidationRequestDTO;
 import org.mifos.connector.channel.model.ValidationResponseDTO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -29,7 +30,7 @@ public class BillerValidationService {
             byte[] body = objectMapper.writeValueAsBytes(request);
             // written as a stream, so that no Content-Type is added: the billers never got one
             byte[] answer = http.post().uri(amsUrl + "/api/v1/paybill/validate/" + amsName)
-                    .header("accountHoldingInstitutionId", accountHoldingInstitutionId).contentLength(body.length)
+                    .header("accountHoldingInstitutionId", accountHoldingInstitutionId).accept(MediaType.ALL).contentLength(body.length)
                     .body(out -> out.write(body)).retrieve().body(byte[].class);
             return objectMapper.readValue(answer, ValidationResponseDTO.class);
         } catch (Exception e) {

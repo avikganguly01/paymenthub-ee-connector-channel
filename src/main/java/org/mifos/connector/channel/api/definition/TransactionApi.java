@@ -18,5 +18,5 @@ public interface TransactionApi {
             @RequestBody TransactionChannelRequestDTO requestBody) throws JsonProcessingException;
 
     @PostMapping("/channel/transaction/{" + TRANSACTION_ID + "}/resolve")
-    void transactionResolve(@RequestBody String requestBody) throws JsonProcessingException;
+    void transactionResolve(@RequestBody String requestBody);
 }
