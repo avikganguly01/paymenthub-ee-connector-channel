@@ -28,7 +28,7 @@ This is the front door of Payment Hub. Other connectors (AMS, mojaloop, mpesa, a
 The HTTP calls for lookups and biller validation ignore `http.proxyHost` and `javax.net.ssl.keyStore`. They wait 5 seconds to connect and 30 seconds for an answer, and are not sent again or redirected.
 
 ## Tokens
-The token service's certificate must name the host in `rest.authorization.host`.
+With `operations.auth-enabled`, a state lookup asks the token service for a token; its certificate must name the host in `rest.authorization.host`.
 
 Channel no longer checks tokens itself. It refuses to start when `rest.authorization.enabled` is on and `rest.authorization.settings` lists paths.
 

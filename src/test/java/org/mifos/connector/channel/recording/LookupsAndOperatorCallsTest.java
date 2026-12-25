@@ -26,6 +26,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import javax.net.ssl.HostnameVerifier;
+import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 import org.junit.jupiter.api.AfterAll;
@@ -218,6 +220,21 @@ class LookupsAndOperatorCallsTest extends ChannelRecording {
         }
 
         @Test
+        void aTokenCallLeavesTheProcessWideHostNameCheckAlone() {
+            HostnameVerifier before = HttpsURLConnection.getDefaultHostnameVerifier();
+            HostnameVerifier own = (host, session) -> false;
+            HttpsURLConnection.setDefaultHostnameVerifier(own);
+            try {
+                opsAppHas("", "");
+                state(this, "c-1", "greenbank", "transfers");
+                assertThat(sent()).hasSize(2);
+                assertThat(HttpsURLConnection.getDefaultHostnameVerifier()).isSameAs(own);
+            } finally {
+                HttpsURLConnection.setDefaultHostnameVerifier(before);
+            }
+        }
+
+        @Test
         void anErrorOfTheTokenServiceEndsTheLookupByCorrelationId() {
             opsAppHas(COMPLETED, VARIABLES);
             OTHERS.stubFor(any(urlPathMatching("/oauth/token")).willReturn(serverError()));
@@ -261,7 +278,6 @@ class LookupsAndOperatorCallsTest extends ChannelRecording {
             }
 
             assertStateUnclear(state(this, "c-1", "greenbank", "transfers"), 0);
-            // the state lookup switches a check off for the whole process, so this one comes second
             assertThat(get("/channel/transfer/t-1", "Platform-TenantId", "greenbank").status()).isEqualTo(500);
             assertThat(sent()).isEmpty();
         }
