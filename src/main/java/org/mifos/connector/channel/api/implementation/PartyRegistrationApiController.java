@@ -14,7 +14,7 @@ public class PartyRegistrationApiController implements PartyRegistrationApi {
 
     @Override
     public void partyRegistration(String tenant, RegisterAliasRequestDTO requestBody) {
-        ApiErrors.run(() -> {
+        ApiErrors.attempt(() -> {
             partyRegistrations.start(tenant, requestBody);
             return null;
         });

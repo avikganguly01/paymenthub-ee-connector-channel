@@ -271,6 +271,7 @@ class PaymentStartsTest extends ChannelRecording {
                 .flatMap(path -> Stream.of(arguments(path, Status.Code.NOT_FOUND, 412, "The payment workflow isn't deployed"),
                         arguments(path, Status.Code.INVALID_ARGUMENT, 400, "Zeebe refused the request"),
                         arguments(path, Status.Code.UNAVAILABLE, 503, "Zeebe is unavailable; the outcome is unknown"),
+                        arguments(path, Status.Code.RESOURCE_EXHAUSTED, 503, "Zeebe is unavailable; the outcome is unknown"),
                         arguments(path, Status.Code.DEADLINE_EXCEEDED, 504, "Zeebe didn't answer in time; the outcome is unknown")));
     }
 

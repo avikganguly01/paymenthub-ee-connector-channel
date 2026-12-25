@@ -33,7 +33,8 @@ import org.slf4j.LoggerFactory;
  * <li>nothing was started (the workflow's variables can't make a transfer, or the payer's bank answered a 4xx): the job
  * completes with {@value #TRANSFER_STARTED} false and {@value #TRANSFER_FAILURE_REASON}, for the workflow to tell the
  * voucher's owner;</li>
- * <li>the outcome is unknown (a 5xx): the job fails to an incident. Retrying it is safe.</li>
+ * <li>the outcome is unknown (a 5xx): the job fails to an incident. A retry starts nothing while the claim is
+ * kept.</li>
  * </ul>
  *
  * <p>

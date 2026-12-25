@@ -54,4 +54,21 @@ class RefusedRequestTest extends ChannelRecording {
 
         assertThat(answer).isEqualTo(json(400, "{\"violations\":[\"amount --- darf nicht null sein\"]}"));
     }
+
+    @Test
+    void aWrongMethodIs405AndSaysWhichOnesThePathTakes() {
+        Answer answer = get("/channel/transfer", "Platform-TenantId", "greenbank");
+
+        assertThat(answer)
+                .isEqualTo(json(405, "{\"responseCode\":\"01\",\"responseDescription\":\"This endpoint doesn't take that method\"}"));
+        assertThat(lastHeaders.firstValue("Allow")).hasValueSatisfying(allow -> assertThat(allow).contains("POST"));
+    }
+
+    @Test
+    void aWrongContentTypeIsAClientError() {
+        Answer answer = post("/channel/transfer", "x", "Content-Type", "text/plain", "Platform-TenantId", "greenbank");
+
+        assertThat(answer)
+                .isEqualTo(json(415, "{\"responseCode\":\"01\",\"responseDescription\":\"The request isn't valid for this API\"}"));
+    }
 }

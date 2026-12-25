@@ -6,10 +6,7 @@ import jakarta.validation.Validation;
 import java.util.List;
 import org.mifos.connector.channel.config.BpmnFlowProperties;
 import org.mifos.connector.channel.config.DestinationProperties;
-import org.mifos.connector.channel.config.MpesaNotificationProperties;
 import org.mifos.connector.channel.properties.TenantImplementationProperties;
-import org.mifos.connector.channel.utils.AMSProps;
-import org.mifos.connector.channel.utils.AMSUtils;
 import org.mifos.connector.channel.zeebe.ZeebeProcessStarter;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -31,15 +28,6 @@ public final class TestServices {
     public static TransferService transfers(ZeebeProcessStarter starter) {
         return new TransferService(tenants(), FLOWS, new DestinationProperties("greenbank"),
                 Validation.buildDefaultValidatorFactory().getValidator(), new ObjectMapper(), starter);
-    }
-
-    public static CollectionService collections(ZeebeProcessStarter starter) {
-        AMSProps billers = new AMSProps();
-        billers.setGroups(List.of());
-        AMSUtils ams = new AMSUtils();
-        ReflectionTestUtils.setField(ams, "amsProps", billers);
-        return new CollectionService(tenants(), FLOWS, new MpesaNotificationProperties(new MpesaNotificationProperties.Success(false),
-                new MpesaNotificationProperties.Failure(false)), "PT1S", ams, starter);
     }
 
     private static TenantFlows tenants() {

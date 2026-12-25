@@ -196,7 +196,7 @@ public abstract class ChannelRecording {
         }
         for (int i = 0; i < headers.length; i += 2) {
             if (headers[i + 1] != null) {
-                request.header(headers[i], headers[i + 1]);
+                request.setHeader(headers[i], headers[i + 1]);
             }
         }
         try {

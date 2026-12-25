@@ -41,21 +41,13 @@ public final class ApiErrors {
      * <li>invalid input, which every service finds before it starts anything: 400 with the violations;</li>
      * <li>an unknown tenant: 400;</li>
      * <li>a Zeebe error: by its gRPC code ({@link #zeebeFailure});</li>
-     * <li>any other failure, or no transaction ID: 500.</li>
+     * <li>any other failure: 500.</li>
      * </ul>
      */
     public static GsmaP2PResponseDto started(Callable<String> start) {
         GsmaP2PResponseDto response = new GsmaP2PResponseDto();
         response.transactionId = attempt(start);
-        if (response.transactionId == null || response.transactionId.isBlank()) {
-            throw new ApiErrorException(500, error("The request started no transaction"));
-        }
         return response;
-    }
-
-    /** {@link #started} for endpoints that answer no transaction ID. */
-    static void run(Callable<?> start) {
-        attempt(start);
     }
 
     /** What the call returns, or an {@link ApiErrorException} as {@link #started} throws it. */
