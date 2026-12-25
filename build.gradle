@@ -68,7 +68,6 @@ dependencies {
     // This is a deployable application (leaf node), so use enforcedPlatform().
     implementation enforcedPlatform('org.mifos:paymenthub-ee-bom:2.0.0-SNAPSHOT')
 
-    implementation 'com.google.code.gson:gson'
     // The old exclude of org.springframework.boot from connector-common is gone:
     // common 2.0.0 aligns on the same BOM, no version conflict to work around.
     implementation('org.mifos:paymenthub-ee-core:2.0.0-SNAPSHOT') {
