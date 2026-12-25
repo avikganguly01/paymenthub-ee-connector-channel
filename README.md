@@ -110,7 +110,7 @@ With the shipped key format, an ID counts per tenant and per path. What a repeat
 
 A success is remembered for 30 days (`redis.cacheRetencyDuration`). After a 406 or 5xx the ID stays blocked for 24 hours (`redis.idempotency.pendingTimeout`). After these times a repeat starts a new payment, so check whether the first one ran before you send it again.
 
-If Redis cannot be reached, a checked request gets 500 and nothing starts. Send it again. If it then gets 409, Redis had kept the ID; nothing was started.
+If Redis cannot be reached, a checked request gets 500 and nothing starts. Send it again. If it then gets 409, Redis had kept the ID and nothing was started: use a new ID.
 
 With `redis.idempotency.enabled=false` nothing is checked.
 With `redis.idempotency.store=memory` each running copy keeps its own IDs, so two copies each accept the same ID once. The IDs are lost when the service restarts, and the oldest one is dropped when 100,000 are held. A repeat of a lost ID starts a new payment.
