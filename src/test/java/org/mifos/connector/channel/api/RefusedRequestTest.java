@@ -3,6 +3,7 @@ package org.mifos.connector.channel.api;
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,25 @@ class RefusedRequestTest extends ChannelRecording {
         }
         assertThat(ZEEBE.started()).isEmpty();
         assertThat(log).doesNotContain("27710101999");
+    }
+
+    @Test
+    void aBrokenJobRequestIsNotLogged(CapturedOutput log) {
+        Answer answer = post("/channel/job/resolve", "{\"27710101999\":1,\"27710101999\":2}");
+
+        assertThat(answer.status()).isEqualTo(500);
+        assertThat(log).doesNotContain("27710101999");
+    }
+
+    @Test
+    void aTransferCodeWithoutAValueFailsTheStateLookup() {
+        OTHERS.stubFor(any(urlPathEqualTo("/api/v1/transfers"))
+                .willReturn(okJson("{\"content\":[{\"workflowInstanceKey\":1,\"transactionId\":\"t-1\"}]}")));
+        OTHERS.stubFor(any(urlPathEqualTo("/api/v1/transfer/1")).willReturn(okJson("{\"variables\":[{\"name\":\"transferCode\"}]}")));
+
+        Answer answer = get("/channel/txnState/c-1", "Platform-TenantId", "greenbank", "requestType", "transfers");
+
+        assertThat(answer.status()).isEqualTo(500);
     }
 
     @Test
